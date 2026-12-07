@@ -15,7 +15,7 @@ import {
 import { EmptyState } from "@/components/dashboard/primitives"
 import { useTeamRole } from "@/components/auth/workspace"
 import { actionError } from "@opensend/core/action-error"
-import { windowLeft } from "@opensend/core/dashboard/conversations"
+import { replyWindow } from "@opensend/core/dashboard/conversations"
 import { channelLabel } from "@opensend/core/dashboard/format"
 import { channelHandle } from "@opensend/core/meta/account-display"
 import { useClock } from "@/lib/time/use-clock"
@@ -149,7 +149,8 @@ export function ConversationThread({
   )
 }
 
-/** The time left in WhatsApp's customer service window. */
+/** The time left to reply: the 24-hour window, then on Messenger and
+    Instagram the rest of the 7 days a teammate has as a human agent. */
 function WindowBadge({
   conversation,
 }: {
@@ -157,21 +158,39 @@ function WindowBadge({
 }) {
   const now = useClock()
   if (conversation.channel === "email" || now === null) return null
-  const left = windowLeft(conversation.windowExpiresAt, now)
+  const { state, left } = replyWindow(conversation, now)
+  const whatsapp = conversation.channel === "whatsapp"
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<Badge variant={left ? "success" : "secondary"} tabIndex={0} />}
+        render={
+          <Badge
+            variant={
+              state === "open"
+                ? "success"
+                : state === "human_agent"
+                  ? "warning"
+                  : "secondary"
+            }
+            tabIndex={0}
+          />
+        }
       >
         <ClockIcon data-icon="inline-start" />
-        {left ? `${left} left` : "Window closed"}
+        {state === "open"
+          ? `${left} left`
+          : state === "human_agent"
+            ? `Human agent · ${left} left`
+            : whatsapp || !conversation.windowExpiresAt
+              ? "Window closed"
+              : "7-day window closed"}
       </TooltipTrigger>
       <TooltipContent>
         Free-form replies are allowed for 24 hours after the customer&apos;s
         last message.{" "}
-        {conversation.channel === "whatsapp"
+        {whatsapp
           ? "After that, send an approved template."
-          : "Wait for the customer to message you again before replying."}
+          : "After that a teammate can still reply for 7 days in all, as a human agent, if your Meta app has the Human Agent permission. Then wait for the customer to message you again."}
       </TooltipContent>
     </Tooltip>
   )

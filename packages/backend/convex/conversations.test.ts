@@ -207,6 +207,13 @@ for (const format of ["IMAGE", "VIDEO", "DOCUMENT"] as const) {
         templateId: template._id,
       })
     ).toEqual({ variables: ["header_media", "1"], header: { format } })
+    // Before a thread exists (the Send message dialog), from the number.
+    expect(
+      await f.member.client.query(api.conversations.templateInputs, {
+        accountId: f.account,
+        templateId: template._id,
+      })
+    ).toEqual({ variables: ["header_media", "1"], header: { format } })
     await expect(
       f.member.client.mutation(api.conversations.reply, {
         id,
@@ -275,6 +282,11 @@ for (const format of ["IMAGE", "VIDEO", "DOCUMENT"] as const) {
     expect(JSON.parse(content!.payload).template.components[0]).toEqual({
       type: "header",
       parameters: [{ type: media, [media]: { id: pending.id } }],
+    })
+    // The snapshot keeps the header's file for the bubble.
+    expect(content!.rendered?.header).toEqual({
+      format,
+      media: `opensend-file:${pending.id}`,
     })
     const graph = fakeGraph([
       {
@@ -356,6 +368,32 @@ test("reply falls back to a retained template sample, uploads it on the sending 
     id,
     template: { id: template._id, variables: {} },
   })) as Id<"channelMessages">
+  // The bubble's header is the file that was sent, not only its format.
+  const header = async () => {
+    const bubble = (
+      await f.member.client.query(api.conversations.messages, {
+        id,
+        paginationOpts: page,
+      })
+    ).page[0]
+    return "rendered" in bubble ? bubble.rendered?.header : undefined
+  }
+  const sentHeader = {
+    format: "IMAGE",
+    media: `opensend-file:${sample.fileId}`,
+  }
+  expect(await header()).toEqual(sentHeader)
+  // A snapshot from before header media was kept reads it from the send.
+  await f.t.run(async (ctx) => {
+    const content = (await ctx.db
+      .query("channelMessageContents")
+      .withIndex("by_messageId", (q) => q.eq("messageId", sent))
+      .unique())!
+    await ctx.db.patch("channelMessageContents", content._id, {
+      rendered: { ...content.rendered!, header: { format: "IMAGE" } },
+    })
+  })
+  expect(await header()).toEqual(sentHeader)
   const graph = fakeGraph([
     {
       method: "POST",
@@ -1116,6 +1154,21 @@ test("another team cannot list, read, change or reply to a thread", async () => 
     () => outsider.mutation(api.conversations.reply, { id, text: "Hi" }),
   ])
     await expect(call()).rejects.toBeDefined()
+  // Nor a template's inputs, through the thread or the team's number.
+  const template = await approvedTemplate(f)
+  for (const on of [{ id }, { accountId: f.account }])
+    await expect(
+      outsider.query(api.conversations.templateInputs, {
+        ...on,
+        templateId: template._id,
+      })
+    ).rejects.toBeDefined()
+  expect(
+    await f.member.client.query(api.conversations.templateInputs, {
+      accountId: f.account,
+      templateId: template._id,
+    })
+  ).toEqual({ variables: ["1"], header: null })
   expect(
     (
       await outsider.query(api.conversations.list, {
@@ -1353,12 +1406,16 @@ for (const channel of ["messenger", "instagram"] as const) {
       "On its way!",
       "Question",
     ])
+    // Past the 24 hours a teammate may still reply as a human agent, for 7
+    // days after the customer's last message; after that, Meta refuses.
     await f.t.run((ctx) =>
-      patchRow(ctx, "conversations", id, { windowExpiresAt: Date.now() - 1 })
+      patchRow(ctx, "conversations", id, {
+        windowExpiresAt: Date.now() - 6 * 86400_000 - 1,
+      })
     )
     await expect(
       f.member.client.mutation(api.conversations.reply, { id, text: "Late" })
-    ).rejects.toMatchObject({ data: expect.stringContaining("24-hour") })
+    ).rejects.toMatchObject({ data: expect.stringContaining("7-day") })
     expect(graph.to(`/${PAGE_ID}/messages`)).toHaveLength(0)
   })
 }

@@ -196,3 +196,28 @@ export function deliveryFailureReason(
 ): string | undefined {
   return (code !== undefined && DELIVERY_FAILURES[code]) || error
 }
+
+/** Code 10 subcodes Messenger (2018278) and Instagram (2534022) answer
+    with when a message is "sent outside of allowed window". */
+const PAGE_WINDOW_SUBCODES = new Set([2018278, 2534022])
+
+export const HUMAN_AGENT_PERMISSION =
+  "Meta refused this human-agent reply. Replying between 24 hours and 7 days after the customer's last message needs the Human Agent permission, which Meta grants your Meta app in App Review."
+
+/** A reply sent with the HUMAN_AGENT tag is only refused for its window
+    when Meta does not honour the tag: the 7 days are checked before it
+    leaves, so the app lacks the Human Agent permission (App Review, with
+    business verification). Meta documents no code of its own for that, so
+    its permission (10) and window answers read as the missing permission,
+    with Meta's own text kept after it.
+    https://developers.facebook.com/docs/features-reference/human-agent
+    https://developers.facebook.com/docs/messenger-platform/error-codes */
+export function humanAgentRefusal(
+  error: Pick<GraphErrorInfo, "code" | "subcode" | "message">,
+  tag: unknown
+): string | undefined {
+  if (tag !== "HUMAN_AGENT" || error.code !== 10) return undefined
+  if (error.subcode !== undefined && !PAGE_WINDOW_SUBCODES.has(error.subcode))
+    return undefined
+  return `${HUMAN_AGENT_PERMISSION} Meta said: ${error.message}`
+}

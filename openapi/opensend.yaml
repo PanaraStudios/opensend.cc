@@ -18934,6 +18934,12 @@ components:
                   type: string
                 text:
                   type: string
+                media:
+                  type: string
+                  description: >-
+                    The image, video or document a media header was sent with: its public link, or
+                    `opensend-file:{id}` for a file stored in Opensend. Absent when the send
+                    carried no file for the header.
             body:
               type: string
             footer:

@@ -1,6 +1,7 @@
 "use client"
 import * as React from "react"
 import {
+  FileTextIcon,
   SendIcon,
   TriangleAlertIcon,
   PlusIcon,
@@ -30,9 +31,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { OptionSelect } from "@/components/dashboard/primitives"
 import { actionError } from "@opensend/core/action-error"
-import { canReply, replySender } from "@opensend/core/dashboard/conversations"
+import {
+  canReply,
+  canTeammateReply,
+  replySender,
+} from "@opensend/core/dashboard/conversations"
+import { CHANNELS } from "@opensend/core/channels"
 import { defaultFromAddress } from "@opensend/core/dashboard/format"
 import { useDomainOptions } from "@/lib/domains/use-domains"
 import { senderDomainSearch } from "@opensend/core/dashboard/sender-options"
@@ -47,7 +58,8 @@ import type { Id } from "@opensend/backend/dataModel"
 import { AdvancedComposer } from "./advanced-composer"
 
 /** Text when the channel allows it; on WhatsApp after the window closes,
-    an approved template with its variables. */
+    an approved template with its variables. Messenger and Instagram stay
+    open to a teammate for 7 days after the customer's last message. */
 export function ConversationComposer({
   detail,
 }: {
@@ -55,18 +67,32 @@ export function ConversationComposer({
 }) {
   const now = useClock()
   const { conversation } = detail
-  const open = now === null || canReply(conversation, now)
+  const open = now === null || canTeammateReply(conversation, now)
+  // Messenger and Instagram past the 24 hours: still open to a teammate for
+  // 7 days after the customer's last message (sent as a human agent).
+  const humanAgent = now !== null && open && !canReply(conversation, now)
   return (
     <div className="max-h-[45svh] shrink-0 overflow-y-auto border-t border-border bg-background p-3">
       {open ? (
-        <TextComposer detail={detail} />
+        <div className="flex flex-col gap-2">
+          {humanAgent ? (
+            <p className="text-small text-muted-foreground">
+              Past 24 hours: Meta lets a teammate reply for 7 days after the
+              customer&apos;s last message. It goes out as a human-agent reply,
+              which needs the Human Agent permission on your Meta app.
+            </p>
+          ) : null}
+          <TextComposer detail={detail} />
+        </div>
       ) : conversation.channel === "whatsapp" ? (
         <TemplateComposer detail={detail} />
       ) : (
         <Alert>
-          <AlertTitle>The 24-hour window is closed.</AlertTitle>
+          <AlertTitle>The 7-day reply window is closed.</AlertTitle>
           <AlertDescription>
-            Wait for the customer to send a message before replying.
+            Meta allows replies on {CHANNELS[conversation.channel].label} only
+            within 7 days of the customer&apos;s last message. Wait for them to
+            write again.
           </AlertDescription>
         </Alert>
       )}
@@ -175,9 +201,10 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
             placeholder="Choose a sender"
           />
         ) : null}
-        <InputGroup className="items-end">
+        {/* The text takes the full width; the tools and Send sit below it. */}
+        <InputGroup>
           <InputGroupTextarea
-            className="max-h-36 min-h-10 overflow-y-auto"
+            className="max-h-36 min-h-10 w-full overflow-y-auto"
             aria-label="Reply"
             placeholder={
               email ? `Reply to ${detail.handle}…` : "Type a message"
@@ -194,7 +221,7 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                 void submit()
             }}
           />
-          <InputGroupAddon className="gap-1">
+          <InputGroupAddon align="block-end" className="gap-1">
             <Popover open={menuOpen} onOpenChange={setMenuOpen}>
               <PopoverTrigger
                 render={
@@ -222,31 +249,37 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                   </Button>
                 ) : null}
                 {conversation.channel === "whatsapp" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setAdvanced(true)
-                        setMenuOpen(false)
-                      }}
-                    >
-                      Interactive message
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setTemplateOpen(true)
-                        setMenuOpen(false)
-                      }}
-                    >
-                      Approved template
-                    </Button>
-                  </>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setAdvanced(true)
+                      setMenuOpen(false)
+                    }}
+                  >
+                    Interactive message
+                  </Button>
                 ) : null}
               </PopoverContent>
             </Popover>
+            {/* Templates are sent often, so they skip the menu. */}
+            {conversation.channel === "whatsapp" ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      type="button"
+                      size="icon-sm"
+                      aria-label="Send template"
+                      onClick={() => setTemplateOpen(true)}
+                    />
+                  }
+                >
+                  <FileTextIcon />
+                </TooltipTrigger>
+                <TooltipContent>Send template</TooltipContent>
+              </Tooltip>
+            ) : null}
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverTrigger
                 render={
@@ -296,8 +329,6 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                 ))}
               </PopoverContent>
             </Popover>
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end">
             <InputGroupButton
               type="submit"
               variant="default"
@@ -372,16 +403,60 @@ export function TemplateComposer({
   onSent?: () => void
 }) {
   const { conversation } = detail
+  const { sending, send } = useSend()
+  return (
+    <TemplateSendForm
+      wabaId={detail.account?.wabaId}
+      accountId={conversation.accountId}
+      conversationId={conversation._id}
+      windowClosed={windowClosed}
+      sending={sending}
+      onSend={(template) => send({ id: conversation._id, template })}
+      onSent={onSent}
+    />
+  )
+}
+
+export type TemplateChoice = {
+  id: Id<"templates">
+  headerFileId?: Id<"storedFiles">
+  variables: Record<string, string>
+}
+
+/** An approved WhatsApp template of the sending number, its header file and
+    variables. `onSend` sends it and says whether it went. `idPrefix` keeps
+    the fields' ids apart when a second form is open over the inbox. */
+export function TemplateSendForm({
+  wabaId,
+  accountId,
+  conversationId,
+  windowClosed = false,
+  idPrefix = "reply",
+  sending,
+  onSend,
+  onSent,
+}: {
+  wabaId: string | null | undefined
+  accountId: Id<"channelAccounts"> | undefined
+  conversationId?: Id<"conversations">
+  windowClosed?: boolean
+  idPrefix?: string
+  sending: boolean
+  onSend: (template: TemplateChoice) => Promise<boolean>
+  onSent?: () => void
+}) {
   const [search, setSearch] = React.useState("")
   const [templateId, setTemplateId] = React.useState<string>()
   const [values, setValues] = React.useState<Record<string, string>>({})
-  const templates = useApprovedTemplates(detail.account?.wabaId, search)
-  const inputs = useTemplateInputs(conversation._id, templateId)
+  const templates = useApprovedTemplates(wabaId, search)
+  const inputs = useTemplateInputs(
+    conversationId ? { id: conversationId } : { accountId },
+    templateId
+  )
   const variables = inputs?.variables.filter((key) => key !== "header_media")
   const header = inputs?.header
   const [headerFileId, setHeaderFileId] = React.useState<Id<"storedFiles">>()
   const [headerUploading, setHeaderUploading] = React.useState(false)
-  const { sending, send } = useSend()
   const items = templates.map((row) => ({
     value: row._id,
     label: `${row.name} · ${row.whatsapp?.language ?? ""}`,
@@ -397,15 +472,12 @@ export function TemplateComposer({
         event.preventDefault()
         if (!templateId || !inputs || missing || headerUploading || sending)
           return
-        const sent = await send({
-          id: conversation._id,
-          template: {
-            id: templateId as Id<"templates">,
-            headerFileId,
-            variables: Object.fromEntries(
-              (variables ?? []).map((key) => [key, values[key] ?? ""])
-            ),
-          },
+        const sent = await onSend({
+          id: templateId as Id<"templates">,
+          headerFileId,
+          variables: Object.fromEntries(
+            (variables ?? []).map((key) => [key, values[key] ?? ""])
+          ),
         })
         if (sent) {
           onSent?.()
@@ -425,9 +497,9 @@ export function TemplateComposer({
       ) : null}
       <FieldGroup className="gap-3">
         <Field>
-          <FieldLabel htmlFor="reply-template">Template</FieldLabel>
+          <FieldLabel htmlFor={`${idPrefix}-template`}>Template</FieldLabel>
           <OptionSelect
-            id="reply-template"
+            id={`${idPrefix}-template`}
             className="w-full"
             value={templateId}
             onChange={(value) => {
@@ -446,7 +518,7 @@ export function TemplateComposer({
             key={templateId}
             label={`Header ${header.format.toLowerCase()}`}
             use="whatsapp"
-            from={conversation.accountId}
+            from={accountId}
             disabled={sending}
             required={!header.sampleFileId}
             accept={
@@ -463,11 +535,11 @@ export function TemplateComposer({
         ) : null}
         {(variables ?? []).map((key) => (
           <Field key={key}>
-            <FieldLabel htmlFor={`reply-variable-${key}`}>
+            <FieldLabel htmlFor={`${idPrefix}-variable-${key}`}>
               {`Variable {{${key}}}`}
             </FieldLabel>
             <Input
-              id={`reply-variable-${key}`}
+              id={`${idPrefix}-variable-${key}`}
               value={values[key] ?? ""}
               onChange={(event) =>
                 setValues((current) => ({

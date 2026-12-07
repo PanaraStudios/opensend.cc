@@ -5,7 +5,7 @@ import { internalAction } from "../_generated/server"
 import { internal } from "../_generated/api"
 import { graph } from "../meta/graph"
 import { isUnreachableError } from "@opensend/core/net/public-fetch"
-import { MetaError } from "@opensend/core/meta/errors"
+import { MetaError, humanAgentRefusal } from "@opensend/core/meta/errors"
 import { isMediaIdGone } from "@opensend/core/meta/media"
 import type { MediaCacheUse } from "./mediaUpload"
 import { object, array, string } from "@opensend/core/meta/webhooks"
@@ -100,7 +100,9 @@ export const deliver = internalAction({
         if (!(error instanceof MetaError)) throw error
         outcome = {
           kind: "failed",
-          error: error.message,
+          // A human-agent reply Meta turned away says which permission
+          // the Meta app is missing, not only "outside of allowed window".
+          error: humanAgentRefusal(error, object(payload).tag) ?? error.message,
           action: error.action,
           ...(error.code !== undefined ? { code: error.code } : {}),
           ...(error.title ? { title: error.title } : {}),

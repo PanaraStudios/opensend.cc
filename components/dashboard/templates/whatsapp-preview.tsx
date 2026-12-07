@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import {
   CopyIcon,
   ExternalLinkIcon,
@@ -12,9 +13,15 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { api } from "@opensend/backend/api"
+import { useTeamQuery } from "@/components/auth/workspace"
+import { ConversationImage } from "@/components/dashboard/conversation/media"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Button } from "@/components/ui/button"
+import { MediaViewer } from "@/components/ui/media-viewer"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Separator } from "@/components/ui/separator"
+import { safeMessageUrl } from "@opensend/core/dashboard/conversation-content"
 import { type RenderedTemplate } from "@opensend/core/meta/templates"
 import { cn } from "@/lib/utils"
 
@@ -48,19 +55,13 @@ export function WhatsAppTemplatePreview({
   showButtons?: boolean
   showHeader?: boolean
 }) {
-  const MediaIcon = rendered.header && HEADER_ICONS[rendered.header.format]
   const content = (
     <div
       className={cn("flex flex-col gap-1.5", embedded && className)}
       data-testid="whatsapp-preview"
     >
-      {showHeader && MediaIcon ? (
-        <div
-          className="flex aspect-[1.91/1] w-56 max-w-full items-center justify-center rounded-lg bg-muted text-muted-foreground"
-          aria-label={`${rendered.header!.format.toLowerCase()} header`}
-        >
-          <MediaIcon className="size-8" />
-        </div>
+      {showHeader && rendered.header ? (
+        <HeaderMedia header={rendered.header} />
       ) : null}
       {showHeader &&
       rendered.header?.format === "TEXT" &&
@@ -128,5 +129,114 @@ export function WhatsAppTemplatePreview({
         </Bubble>
       </MessageContent>
     </Message>
+  )
+}
+
+const FILE_PREFIX = "opensend-file:"
+
+/** A media header shows its file; one that cannot be shown (a document, a
+ * Meta review handle, a file still loading) keeps the format's icon. */
+function HeaderMedia({
+  header,
+}: {
+  header: NonNullable<RenderedTemplate["header"]>
+}) {
+  const { format, media } = header
+  const visual = format === "IMAGE" || format === "VIDEO"
+  if (visual && media?.startsWith(FILE_PREFIX))
+    return (
+      <StoredHeaderMedia format={format} id={media.slice(FILE_PREFIX.length)} />
+    )
+  return (
+    <HeaderMediaView
+      format={format}
+      src={visual ? safeMessageUrl(media) : undefined}
+    />
+  )
+}
+
+/** Our own upload reads its URL through the active team. */
+function StoredHeaderMedia({
+  format,
+  id,
+}: {
+  format: "IMAGE" | "VIDEO"
+  id: string
+}) {
+  const src = useTeamQuery(
+    api.storage.files.previewUrl,
+    { id },
+    { optional: true }
+  )
+  return <HeaderMediaView format={format} src={src ?? undefined} />
+}
+
+function HeaderMediaView({
+  format,
+  src,
+}: {
+  format: NonNullable<RenderedTemplate["header"]>["format"]
+  src?: string
+}) {
+  const [failed, setFailed] = React.useState<string>()
+  const [open, setOpen] = React.useState(false)
+  const Icon = HEADER_ICONS[format]
+  const box =
+    "aspect-[1.91/1] w-56 max-w-full overflow-hidden rounded-lg bg-muted"
+  // Like WhatsApp, a loaded photo or video keeps its own shape and fills the
+  // bubble's width; only very tall ones are capped and cropped.
+  const natural =
+    "block h-auto max-h-[28rem] w-full min-w-56 max-w-full rounded-lg bg-muted object-cover"
+  const label = `${format.toLowerCase()} header`
+  if (src && failed !== src && format === "IMAGE")
+    return (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          className="block h-auto w-full max-w-full min-w-56 cursor-zoom-in overflow-hidden rounded-lg p-0"
+          aria-label="Open header image"
+          onClick={() => setOpen(true)}
+        >
+          <ConversationImage
+            src={src}
+            alt={label}
+            width={448}
+            height={234}
+            loading="lazy"
+            onError={() => setFailed(src)}
+            className={natural}
+          />
+        </Button>
+        <MediaViewer
+          items={[{ id: src, src, type: "image" }]}
+          selectedId={open ? src : null}
+          onClose={() => setOpen(false)}
+        />
+      </>
+    )
+  if (src && failed !== src && format === "VIDEO")
+    return (
+      <video
+        src={src}
+        aria-label={label}
+        className={natural}
+        controls
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(src)}
+      />
+    )
+  if (!Icon) return null
+  return (
+    <div
+      className={cn(
+        box,
+        "flex items-center justify-center text-muted-foreground"
+      )}
+      aria-label={label}
+    >
+      <Icon className="size-8" />
+    </div>
   )
 }

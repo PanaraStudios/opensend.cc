@@ -335,6 +335,28 @@ export const expire = internalMutation({
     return null
   },
 })
+/** A team's own image or video for in-app previews (template headers).
+    Only members of that team get a link; ids that are not its ready files,
+    such as Meta media ids or another team's upload, read as null. */
+export const previewUrl = query({
+  args: { organizationId: v.string(), id: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { organizationId, id }) => {
+    await requireTeam(ctx, organizationId)
+    if (await retirement(ctx, organizationId)) return null
+    const fileId = ctx.db.normalizeId("storedFiles", id)
+    const row = fileId ? await ctx.db.get("storedFiles", fileId) : null
+    if (
+      !row ||
+      row.organizationId !== organizationId ||
+      row.state !== "ready" ||
+      !row.storageId ||
+      !/^(image|video)\//.test(row.contentType)
+    )
+      return null
+    return await ctx.storage.getUrl(row.storageId)
+  },
+})
 export const settings = query({
   args: {},
   returns: v.object({
