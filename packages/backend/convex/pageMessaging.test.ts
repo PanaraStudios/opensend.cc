@@ -1281,3 +1281,125 @@ for (const channel of ["messenger", "instagram"] as const) {
     ).rejects.toThrow("window")
   })
 }
+
+/** The customer's last message was `days` ago: its 24-hour window ended a
+    day after it. The clock stays put, so the teammate's session lives. */
+const lastWrote = (
+  f: Awaited<ReturnType<typeof setup>>,
+  id: Id<"conversations">,
+  days: number
+) =>
+  f.t.run((ctx) =>
+    ctx.db.patch("conversations", id, {
+      windowExpiresAt: Date.now() - (days - 1) * 86400_000,
+    })
+  )
+
+test("a teammate's Messenger reply after 24 hours goes as HUMAN_AGENT, and not after 7 days", async () => {
+  const f = await setup()
+  const conversation = await f.t.run(async (ctx) =>
+    (await ctx.db.query("conversations").collect()).find(
+      (row) => row.channel === "messenger"
+    )
+  )
+  // Inside the 24 hours a reply carries no tag.
+  const prompt = await f.owner.client.mutation(api.conversations.reply, {
+    id: conversation!._id,
+    text: "Right away",
+  })
+  expect(
+    JSON.parse(
+      (await f.t.mutation(internal.channels.messages.claim, {
+        id: prompt as Id<"channelMessages">,
+        generation: 0,
+      }))!.payload
+    )
+  ).not.toHaveProperty("tag")
+  await lastWrote(f, conversation!._id, 2)
+  const id = await f.owner.client.mutation(api.conversations.reply, {
+    id: conversation!._id,
+    text: "Following up",
+  })
+  const claim = await f.t.mutation(internal.channels.messages.claim, {
+    id: id as Id<"channelMessages">,
+    generation: 0,
+  })
+  expect(JSON.parse(claim!.payload)).toMatchObject({
+    messaging_type: "MESSAGE_TAG",
+    tag: "HUMAN_AGENT",
+  })
+  await lastWrote(f, conversation!._id, 7)
+  await expect(
+    f.owner.client.mutation(api.conversations.reply, {
+      id: conversation!._id,
+      text: "Too late",
+    })
+  ).rejects.toThrow("7-day")
+})
+
+test.each(["messenger", "instagram"] as const)(
+  "a %s human-agent reply Meta refuses for its window names the Human Agent permission",
+  async (channel) => {
+    const f = await setup()
+    const refusal = (subcode: number) =>
+      Response.json(
+        {
+          error: {
+            message: "(#10) This message is sent outside of allowed window.",
+            type: "OAuthException",
+            code: 10,
+            error_subcode: subcode,
+            fbtrace_id: "test",
+          },
+        },
+        { status: 400 }
+      )
+    graph.use({
+      method: "POST",
+      path: `/${PAGE_ID}/messages`,
+      respond: () => refusal(channel === "messenger" ? 2018278 : 2534022),
+    })
+    const conversation = await f.t.run(async (ctx) =>
+      (await ctx.db.query("conversations").collect()).find(
+        (row) => row.channel === channel
+      )
+    )
+    await lastWrote(f, conversation!._id, 2)
+    const id = (await f.owner.client.mutation(api.conversations.reply, {
+      id: conversation!._id,
+      text: "Following up",
+    })) as Id<"channelMessages">
+    await f.t.action(internal.channels.deliver.deliver, { id, generation: 0 })
+    const failed = await f.message(id)
+    expect(failed).toMatchObject({ status: "failed", errorCode: 10 })
+    expect(failed!.error).toContain("Human Agent permission")
+    expect(failed!.error).toContain("outside of allowed window")
+    // The thread shows that reason on the bubble, and stays usable.
+    const bubbles = await f.owner.client.query(api.conversations.messages, {
+      id: conversation!._id,
+      paginationOpts: { cursor: null, numItems: 20 },
+    })
+    expect(bubbles.page[0]).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("Human Agent permission"),
+    })
+    // An untagged reply refused for its window keeps Meta's own words.
+    await project(
+      f,
+      pageEnvelope(channel, {
+        message: { mid: `mid.${channel}.again`, text: "Still there?" },
+      })
+    )
+    const plain = (await f.owner.client.mutation(api.conversations.reply, {
+      id: conversation!._id,
+      text: "Yes",
+    })) as Id<"channelMessages">
+    await f.t.action(internal.channels.deliver.deliver, {
+      id: plain,
+      generation: 0,
+    })
+    expect((await f.message(plain))!.error).toBe(
+      "(#10) This message is sent outside of allowed window."
+    )
+  }
+)

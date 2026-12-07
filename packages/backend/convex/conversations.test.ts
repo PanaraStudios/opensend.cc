@@ -1354,11 +1354,13 @@ for (const channel of ["messenger", "instagram"] as const) {
       "Question",
     ])
     await f.t.run((ctx) =>
-      patchRow(ctx, "conversations", id, { windowExpiresAt: Date.now() - 1 })
+      patchRow(ctx, "conversations", id, {
+        windowExpiresAt: Date.now() - 6 * 86400_000 - 1,
+      })
     )
     await expect(
       f.member.client.mutation(api.conversations.reply, { id, text: "Late" })
-    ).rejects.toMatchObject({ data: expect.stringContaining("24-hour") })
+    ).rejects.toMatchObject({ data: expect.stringContaining("7-day") })
     expect(graph.to(`/${PAGE_ID}/messages`)).toHaveLength(0)
   })
 }
@@ -1375,6 +1377,8 @@ test("thread content is the shared normalized projection, including reaction tar
   ).page[0]
   if (!("normalized" in target)) throw new Error("Channel content missing")
   expect(target.normalized).toMatchObject({
+    // Past the 24 hours a teammate may still reply as a human agent, for 7
+    // days after the customer's last message; after that, Meta refuses.
     type: "text",
     content: { body: "Does it come in another color?" },
     raw: { type: "text" },

@@ -7,6 +7,7 @@ import {
   parseGraphResponse,
   metaErrorReason,
   deliveryFailureReason,
+  humanAgentRefusal,
 } from "./errors"
 
 const classify = (code?: number, status = 400, isTransient = false) =>
@@ -193,4 +194,37 @@ test("delivery failures read as reasons, keeping Meta's text for other codes", (
   assert.match(deliveryFailureReason(130429, "Rate limit hit")!, /rate limit/)
   assert.equal(deliveryFailureReason(131999, "Something odd"), "Something odd")
   assert.equal(deliveryFailureReason(undefined, undefined), undefined)
+})
+
+test("a refused HUMAN_AGENT reply names the Human Agent permission", () => {
+  const message =
+    "(#10) This message is sent outside of allowed window. Learn more about the new policy here: https://developers.facebook.com/docs/messenger-platform/policy-overview"
+  // Messenger and Instagram each have their own window subcode.
+  for (const subcode of [2018278, 2534022, undefined]) {
+    const reason = humanAgentRefusal(
+      { code: 10, subcode, message },
+      "HUMAN_AGENT"
+    )
+    assert.match(reason!, /Human Agent permission/)
+    assert.match(reason!, /App Review/)
+    // Meta's own words stay, after ours.
+    assert.ok(reason!.endsWith(`Meta said: ${message}`))
+  }
+  // An untagged reply, another code, or another reason under code 10
+  // (2018300: another app controls the thread) keeps Meta's message.
+  assert.equal(
+    humanAgentRefusal({ code: 10, subcode: 2018278, message }, undefined),
+    undefined
+  )
+  assert.equal(
+    humanAgentRefusal({ code: 551, message: "Unavailable" }, "HUMAN_AGENT"),
+    undefined
+  )
+  assert.equal(
+    humanAgentRefusal(
+      { code: 10, subcode: 2018300, message: "Another app" },
+      "HUMAN_AGENT"
+    ),
+    undefined
+  )
 })

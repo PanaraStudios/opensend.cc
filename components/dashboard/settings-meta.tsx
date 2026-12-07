@@ -48,6 +48,10 @@ const PREREQUISITES = [
     href: "https://developers.facebook.com/docs/app-review",
   },
   {
+    text: "Optional: request the Human Agent feature in App Review, so teammates can reply on Messenger and Instagram for 7 days after a customer's last message instead of 24 hours.",
+    href: "https://developers.facebook.com/docs/features-reference/human-agent",
+  },
+  {
     text: "Complete Tech Provider onboarding.",
     href: "https://developers.facebook.com/docs/whatsapp/solution-providers/get-started-for-tech-providers",
   },

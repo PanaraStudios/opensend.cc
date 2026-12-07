@@ -32,7 +32,12 @@ import {
 import { toast } from "@/components/ui/toast"
 import { OptionSelect } from "@/components/dashboard/primitives"
 import { actionError } from "@opensend/core/action-error"
-import { canReply, replySender } from "@opensend/core/dashboard/conversations"
+import {
+  canReply,
+  canTeammateReply,
+  replySender,
+} from "@opensend/core/dashboard/conversations"
+import { CHANNELS } from "@opensend/core/channels"
 import { defaultFromAddress } from "@opensend/core/dashboard/format"
 import { useDomainOptions } from "@/lib/domains/use-domains"
 import { senderDomainSearch } from "@opensend/core/dashboard/sender-options"
@@ -47,7 +52,8 @@ import type { Id } from "@opensend/backend/dataModel"
 import { AdvancedComposer } from "./advanced-composer"
 
 /** Text when the channel allows it; on WhatsApp after the window closes,
-    an approved template with its variables. */
+    an approved template with its variables. Messenger and Instagram stay
+    open to a teammate for 7 days after the customer's last message. */
 export function ConversationComposer({
   detail,
 }: {
@@ -55,18 +61,32 @@ export function ConversationComposer({
 }) {
   const now = useClock()
   const { conversation } = detail
-  const open = now === null || canReply(conversation, now)
+  const open = now === null || canTeammateReply(conversation, now)
+  // Messenger and Instagram past the 24 hours: still open to a teammate for
+  // 7 days after the customer's last message (sent as a human agent).
+  const humanAgent = now !== null && open && !canReply(conversation, now)
   return (
     <div className="max-h-[45svh] shrink-0 overflow-y-auto border-t border-border bg-background p-3">
       {open ? (
-        <TextComposer detail={detail} />
+        <div className="flex flex-col gap-2">
+          {humanAgent ? (
+            <p className="text-small text-muted-foreground">
+              Past 24 hours: Meta lets a teammate reply for 7 days after the
+              customer&apos;s last message. It goes out as a human-agent reply,
+              which needs the Human Agent permission on your Meta app.
+            </p>
+          ) : null}
+          <TextComposer detail={detail} />
+        </div>
       ) : conversation.channel === "whatsapp" ? (
         <TemplateComposer detail={detail} />
       ) : (
         <Alert>
-          <AlertTitle>The 24-hour window is closed.</AlertTitle>
+          <AlertTitle>The 7-day reply window is closed.</AlertTitle>
           <AlertDescription>
-            Wait for the customer to send a message before replying.
+            Meta allows replies on {CHANNELS[conversation.channel].label} only
+            within 7 days of the customer&apos;s last message. Wait for them to
+            write again.
           </AlertDescription>
         </Alert>
       )}

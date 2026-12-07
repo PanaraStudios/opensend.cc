@@ -1,4 +1,5 @@
 import { fromWaId, normalizePhone, toWaId } from "../dashboard/phone"
+import { HUMAN_AGENT_EXTRA_MS } from "../dashboard/conversations"
 import { CHANNELS, type MessagingChannel, type PageChannel } from "../channels"
 import { object as record } from "./parse"
 
@@ -208,7 +209,10 @@ export function pageMessagingType(
 ) {
   if ((windowExpiresAt ?? 0) > now) return "RESPONSE" as const
   if (!tag) throw new Error(PAGE_WINDOW_CLOSED)
-  if (tag === "HUMAN_AGENT" && (windowExpiresAt ?? 0) + 6 * 86400_000 <= now)
+  if (
+    tag === "HUMAN_AGENT" &&
+    (windowExpiresAt ?? 0) + HUMAN_AGENT_EXTRA_MS <= now
+  )
     throw new Error("The 7-day HUMAN_AGENT messaging window is closed.")
   return "MESSAGE_TAG" as const
 }

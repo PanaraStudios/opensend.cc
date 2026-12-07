@@ -18,6 +18,7 @@ import {
   type TemplatePageCache,
 } from "./channels/templates"
 import { channelStrategies } from "@opensend/core/meta/payloads"
+import { isPageChannel } from "@opensend/core/channels"
 import { ConvexError, v, type Infer } from "convex/values"
 import {
   paginationOptsValidator,
@@ -63,6 +64,7 @@ import {
   renderedTemplateValue,
 } from "./tables/channels"
 import {
+  canReply,
   replyHeaders,
   replySubject,
 } from "@opensend/core/dashboard/conversations"
@@ -792,7 +794,8 @@ export const setStatus = mutation({
 /** Replies on the thread's channel: text, or on WhatsApp an approved
     template with its variables. An email reply needs `from`, a sender on a
     verified domain, and answers the newest received email. The channel's
-    own rules apply, like WhatsApp's 24-hour window. */
+    own rules apply, like WhatsApp's 24-hour window; Messenger and Instagram
+    give a teammate 7 days, the last 6 as a human agent. */
 export const reply = mutation({
   args: {
     fileId: v.optional(v.id("storedFiles")),
@@ -932,7 +935,16 @@ export const reply = mutation({
                       },
                     },
                   }
-                : channelStrategies[conversation.channel].replyBody(text!)),
+                : {
+                    ...channelStrategies[conversation.channel].replyBody(text!),
+                    // Messenger and Instagram after the 24-hour window: a
+                    // teammate's reply goes as a human agent, which Meta
+                    // allows for 7 days after the person's last message.
+                    ...(isPageChannel(conversation.channel) &&
+                    !canReply(conversation, Date.now())
+                      ? { tag: "HUMAN_AGENT" }
+                      : {}),
+                  }),
         },
         { organizationId, source: "dashboard" }
       )
