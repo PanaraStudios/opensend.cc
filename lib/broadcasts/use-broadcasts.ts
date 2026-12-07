@@ -15,6 +15,7 @@ import {
 } from "@/components/dashboard/primitives"
 import type { Broadcast, EmailDraft } from "@opensend/core/dashboard/types"
 import { emptyBroadcastStats } from "@opensend/core/dashboard/broadcast"
+import type { RetargetOutcome } from "@opensend/core/dashboard/broadcast-retarget"
 export type BroadcastPatch = Partial<
   Omit<EmailDraft, "id"> &
     Pick<
@@ -44,6 +45,7 @@ export function asBroadcast(
     status: row.status,
     fanoutStarted: row.audienceBefore !== undefined,
     delivering,
+    recipientsRemoved: row.retainedWhatsAppStats !== undefined,
     createdAt: row._creationTime,
     updatedAt: row.updatedAt,
     scheduledAt: row.scheduledAt ?? null,
@@ -130,6 +132,7 @@ export function useBroadcastCommands() {
   const remove = useMutation(api.broadcasts.remove)
   const send = useMutation(api.broadcasts.send)
   const cancel = useMutation(api.broadcasts.cancel)
+  const retarget = useMutation(api.broadcastRetarget.retarget)
   const ref = (id: string) => ({ id: id as Id<"broadcasts"> })
   return {
     addBroadcast: async (input: BroadcastPatch) => {
@@ -147,6 +150,10 @@ export function useBroadcastCommands() {
     sendBroadcast: (id: string, scheduledAt?: number) =>
       send({ ...ref(id), scheduledAt }),
     cancelBroadcast: (id: string) => cancel(ref(id)),
+    /** A segment of the recipients with one outcome, and a draft of the
+        same message addressed to it. */
+    retargetBroadcast: (id: string, outcome: RetargetOutcome) =>
+      retarget({ ...ref(id), outcome }),
     readBroadcast: async (id: string) => {
       const organizationId = requireTeamId(activeTeamId)
       const result = await convex.query(api.broadcasts.get, {

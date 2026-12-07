@@ -284,6 +284,9 @@ export type Broadcast = EmailDraft & {
       to 24 hours after the last message) to settle. Computed by
       `broadcastDelivering` in convex/broadcasts.ts. */
   delivering?: boolean
+  /** The report's counts are a snapshot: the recipient rows were removed
+      30 days after the send settled (convex/retention.ts). */
+  recipientsRemoved?: boolean
   segmentId: string | null
   topicId: string | null
   createdAt: number

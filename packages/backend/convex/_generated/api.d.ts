@@ -69,6 +69,7 @@ import type * as automations from "../automations.js";
 import type * as broadcastChannels from "../broadcastChannels.js";
 import type * as broadcastEmail from "../broadcastEmail.js";
 import type * as broadcastMetrics from "../broadcastMetrics.js";
+import type * as broadcastRetarget from "../broadcastRetarget.js";
 import type * as broadcastSend from "../broadcastSend.js";
 import type * as broadcastWhatsApp from "../broadcastWhatsApp.js";
 import type * as broadcasts from "../broadcasts.js";
@@ -329,6 +330,7 @@ declare const fullApi: ApiFromModules<{
   broadcastChannels: typeof broadcastChannels;
   broadcastEmail: typeof broadcastEmail;
   broadcastMetrics: typeof broadcastMetrics;
+  broadcastRetarget: typeof broadcastRetarget;
   broadcastSend: typeof broadcastSend;
   broadcastWhatsApp: typeof broadcastWhatsApp;
   broadcasts: typeof broadcasts;

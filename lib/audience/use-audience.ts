@@ -44,11 +44,16 @@ export function asContact(row: ContactRow | ContactDetailRow): Contact {
 }
 export const asSegment = (
   row: FunctionReturnType<typeof api.segments.options>[number]
-): Segment & { count: number } => ({
+): Segment & {
+  count: number
+  /** Made from a broadcast's recipients, which are still being copied in. */
+  filling: boolean
+} => ({
   id: row._id,
   name: row.name,
   createdAt: row._creationTime,
   count: row.memberCount,
+  filling: !!row.filling,
 })
 export const asTopic = (row: Doc<"topics">): Topic => ({
   id: row._id,

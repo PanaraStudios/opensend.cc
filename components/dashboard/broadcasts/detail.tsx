@@ -7,13 +7,21 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   ChartColumnIcon,
+  CheckCheckIcon,
+  CheckIcon,
+  CircleXIcon,
   CopyIcon,
   LayoutTemplateIcon,
   MailIcon,
+  MailOpenIcon,
   MegaphoneIcon,
   PencilIcon,
+  SendIcon,
+  SkipForwardIcon,
+  TargetIcon,
   Trash2Icon,
   XIcon,
+  type LucideIcon,
 } from "lucide-react"
 
 import {
@@ -24,8 +32,12 @@ import {
 } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Progress, ProgressValue } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
@@ -63,8 +75,16 @@ import {
   senderDomainOf,
 } from "@opensend/core/dashboard/email-send"
 import {
+  RETARGET_LABELS,
+  RETARGET_OUTCOMES,
+  canRetarget,
+  retargetCounts,
+  type RetargetOutcome,
+} from "@opensend/core/dashboard/broadcast-retarget"
+import {
   formatDateTime,
   percent,
+  pluralize,
   sentenceCase,
 } from "@opensend/core/dashboard/format"
 import { useAction, useQuery, usePaginatedQuery } from "convex/react"
@@ -304,6 +324,83 @@ function BroadcastReport({ item }: { item: Broadcast }) {
   )
 }
 
+const RETARGET_ICONS: Record<RetargetOutcome, LucideIcon> = {
+  failed: CircleXIcon,
+  skipped: SkipForwardIcon,
+  undelivered: CheckIcon,
+  unread: MailIcon,
+  sent: SendIcon,
+  delivered: CheckCheckIcon,
+  read: MailOpenIcon,
+}
+
+/** Retargeting: the recipients with one outcome become a new segment, and
+    a draft of the same message opens addressed to it. Nothing is sent. */
+function RetargetMenu({ item }: { item: Broadcast }) {
+  const router = useRouter()
+  const { retargetBroadcast } = useBroadcastCommands()
+  const [pending, setPending] = React.useState(false)
+  const stats = item.whatsappStats
+  if (!stats) return null
+  const counts = retargetCounts(stats)
+
+  async function retarget(outcome: RetargetOutcome) {
+    setPending(true)
+    try {
+      const made = await retargetBroadcast(item.id, outcome)
+      toast.add({
+        type: "success",
+        title: "Segment and draft broadcast created",
+        description: `${RETARGET_LABELS[outcome]}: ${pluralize(counts[outcome], "recipient")} of ${item.name || "Untitled"}. They are being added to the segment; the draft can be sent once they all are.`,
+      })
+      router.push(`/broadcasts/${made.broadcastId}/edit`)
+    } catch (error) {
+      toast.add({ type: "error", title: actionError(error) })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="outline"
+            disabled={pending}
+            data-testid="broadcast-retarget"
+          />
+        }
+      >
+        <TargetIcon data-icon="inline-start" />
+        {pending ? "Creating…" : "Retarget"}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>New segment and broadcast from</DropdownMenuLabel>
+          {RETARGET_OUTCOMES.map((outcome) => {
+            const Icon = RETARGET_ICONS[outcome]
+            return (
+              <DropdownMenuItem
+                key={outcome}
+                disabled={!counts[outcome]}
+                data-testid={`retarget-${outcome}`}
+                onClick={() => void retarget(outcome)}
+              >
+                <Icon />
+                <span className="flex-1">{RETARGET_LABELS[outcome]}</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {counts[outcome].toLocaleString()}
+                </span>
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function BroadcastDetail() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
@@ -432,6 +529,7 @@ export function BroadcastDetail() {
                 Send now
               </Button>
             ) : null}
+            {canRetarget(broadcast) ? <RetargetMenu item={broadcast} /> : null}
             <MoreMenu>
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => setRenameOpen(true)}>

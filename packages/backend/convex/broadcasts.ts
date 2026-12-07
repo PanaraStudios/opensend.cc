@@ -81,6 +81,17 @@ export async function audience(
     ? teamRow(ctx, "topics", row.organizationId, row.topicId)
     : null
 }
+/** Whether the broadcast's segment is one still being filled from another
+    broadcast's recipients (convex/broadcastRetarget.ts). Its members are
+    incomplete until then, so sending or scheduling is refused. Every send
+    starts in `sendBroadcast`, and only a draft's segment can change. */
+async function segmentFilling(
+  ctx: QueryCtx,
+  row: Pick<Doc<"broadcasts">, "segmentId">
+) {
+  if (!row.segmentId) return false
+  return !!(await ctx.db.get("segments", row.segmentId))?.filling
+}
 async function check(
   ctx: MutationCtx,
   organizationId: string,
@@ -229,6 +240,10 @@ export async function sendBroadcast(
   if (!["draft", "canceled", "scheduled"].includes(row.status))
     throw new ConvexError("Broadcast has already been sent")
   await audience(ctx, row)
+  if (await segmentFilling(ctx, row))
+    throw new ConvexError(
+      "This segment is still being filled with a broadcast’s recipients. Try again in a moment."
+    )
   await validateBroadcastSend(ctx, row)
   if (
     scheduledAt !== undefined &&
