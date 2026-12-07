@@ -6,6 +6,7 @@ import {
   broadcastSendBlocked,
   broadcastSegmentItems,
   broadcastTopicItems,
+  deletedSegmentItem,
 } from "@opensend/core/dashboard/broadcast"
 
 import {
@@ -73,7 +74,8 @@ export function WhatsAppBroadcastEditor({ item }: { item: Broadcast }) {
   const [sendAt, setSendAt] = React.useState<number | null>(item.scheduledAt)
   const [segmentSearch, setSegmentSearch] = React.useState("")
   const [topicSearch, setTopicSearch] = React.useState("")
-  const segments = useSegmentOptions(segmentId, segmentSearch) ?? []
+  const loadedSegments = useSegmentOptions(segmentId, segmentSearch)
+  const segments = loadedSegments ?? []
   const topics = useTopicOptions(topicId, topicSearch) ?? []
   const sample = useTeamQuery(api.broadcastWhatsApp.sampleContact, {
     id: item.id as Id<"broadcasts">,
@@ -206,6 +208,7 @@ export function WhatsAppBroadcastEditor({ item }: { item: Broadcast }) {
               <OptionSelect
                 aria-label="Audience"
                 value={segmentId ?? "everyone"}
+                selectedItem={deletedSegmentItem(segmentId, loadedSegments)}
                 search={{ onChange: setSegmentSearch }}
                 items={broadcastSegmentItems(segments)}
                 onChange={(value) =>

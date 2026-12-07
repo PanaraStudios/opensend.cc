@@ -658,6 +658,246 @@ describe("WhatsApp templates", () => {
     await expect(failure).rejects.toThrow("Only Sender Admin is assigned now.")
   })
 
+  describe("a delete Meta refuses", () => {
+    const REFUSAL =
+      "(#100) Need permission on either WhatsApp Business Account or owner/shared business."
+    const TEMPLATES = `/${WABA_ID}/message_templates`
+    const held = (id: string, language = "en_US", name = "order_shipped") => ({
+      id,
+      name,
+      language,
+      status: "APPROVED",
+    })
+    /** A published template whose delete by its id Meta answers with
+        `refusal`, while the account lists `listing` under its name. */
+    async function refusing(
+      listing: unknown,
+      refusal: () => Response = () => graphError(REFUSAL, 100)
+    ) {
+      const f = await setup()
+      const id = await f.create()
+      await f.owner.action(api.whatsapp.templateActions.publish, { id })
+      f.graph.use(
+        {
+          method: "DELETE",
+          path: TEMPLATES,
+          respond: (call) =>
+            call.query.hsm_id === META_ID ? refusal() : { success: true },
+        },
+        { method: "GET", path: TEMPLATES, respond: () => listing }
+      )
+      const remove = () =>
+        f.owner.action(api.whatsapp.templateActions.remove, { id })
+      const kept = async () =>
+        (await f.t.run((ctx) => ctx.db.get("templates", id))) !== null
+      const deletes = () =>
+        f.graph.to(TEMPLATES, "DELETE").map((call) => call.query)
+      return { f, id, remove, kept, deletes }
+    }
+
+    test("a template Meta no longer has is removed here", async () => {
+      const t = await refusing({
+        data: [held("1009", "en_US", "order_shipped_old")],
+      })
+      await t.remove()
+      expect(await t.kept()).toBe(false)
+      const [check] = t.f.graph.to(TEMPLATES, "GET")
+      expect(check.query).toMatchObject({ name: "order_shipped" })
+      expect(t.deletes()).toHaveLength(1)
+    })
+
+    test("so is one Meta is still deleting", async () => {
+      const t = await refusing({
+        data: [{ ...held(META_ID), status: "PENDING_DELETION" }],
+      })
+      await t.remove()
+      expect(await t.kept()).toBe(false)
+      expect(t.deletes()).toHaveLength(1)
+    })
+
+    test("a template made again in WhatsApp Manager is deleted by its new id", async () => {
+      const t = await refusing({ data: [held("1005")] })
+      await t.remove()
+      expect(t.deletes()).toEqual([
+        { name: "order_shipped", hsm_id: META_ID },
+        { name: "order_shipped", hsm_id: "1005" },
+      ])
+      expect(await t.kept()).toBe(false)
+    })
+
+    test("with one language under the name, it is deleted by name", async () => {
+      const t = await refusing({ data: [held(META_ID)] })
+      await t.remove()
+      expect(t.deletes()).toEqual([
+        { name: "order_shipped", hsm_id: META_ID },
+        { name: "order_shipped" },
+      ])
+      expect(await t.kept()).toBe(false)
+    })
+
+    test("another language under the name is never deleted with it", async () => {
+      const t = await refusing({ data: [held(META_ID), held("1002", "hi")] })
+      await expect(t.remove()).rejects.toThrow("Meta won't let OpenSend delete")
+      expect(t.deletes()).toHaveLength(1)
+      expect(await t.kept()).toBe(true)
+    })
+
+    test("a listing Meta cut short proves nothing: the template stays", async () => {
+      const t = await refusing({
+        data: [held("1009", "en_US", "order_shipped_old")],
+        paging: { next: "https://graph.facebook.com/next" },
+      })
+      await expect(t.remove()).rejects.toThrow("Meta won't let OpenSend delete")
+      expect(await t.kept()).toBe(true)
+    })
+
+    test("neither does a listing Meta would not give", async () => {
+      for (const listing of [graphError("No listing", 100), {}]) {
+        const t = await refusing(listing)
+        await expect(t.remove()).rejects.toThrow(
+          "Meta won't let OpenSend delete"
+        )
+        expect(await t.kept()).toBe(true)
+      }
+    })
+
+    test("a refusal that is not about access keeps the template and Meta's reason", async () => {
+      const t = await refusing({ data: [held(META_ID)] }, () =>
+        graphError("(#100) Invalid parameter", 100)
+      )
+      await expect(t.remove()).rejects.toThrow(
+        "Meta refused the request: (#100) Invalid parameter"
+      )
+      expect(t.deletes()).toHaveLength(1)
+      expect(await t.kept()).toBe(true)
+    })
+
+    test("an error Meta may not repeat never deletes the template here", async () => {
+      const transient = [
+        () => graphError("(#4) Application request limit reached", 4),
+        () => graphError("An unknown error occurred", 1, 500),
+        () => new Response("Bad gateway", { status: 502 }),
+        () => graphError("Error validating access token", 190, 401),
+      ]
+      for (const refusal of transient) {
+        // Even with nothing listed, a retry may still find the template.
+        const t = await refusing({ data: [] }, refusal)
+        await expect(t.remove()).rejects.toThrow()
+        expect(await t.kept()).toBe(true)
+        expect(t.f.graph.to(TEMPLATES, "GET")).toEqual([])
+        expect(t.deletes()).toHaveLength(1)
+      }
+    })
+
+    test("a transient error deleting the new id keeps the template too", async () => {
+      const t = await refusing({ data: [held("1005")] })
+      t.f.graph.use({
+        method: "DELETE",
+        path: TEMPLATES,
+        respond: (call) =>
+          call.query.hsm_id === "1005"
+            ? graphError("(#4) Application request limit reached", 4)
+            : graphError(REFUSAL, 100),
+      })
+      await expect(t.remove()).rejects.toThrow()
+      expect(await t.kept()).toBe(true)
+    })
+
+    const lookups = (
+      f: Awaited<ReturnType<typeof setup>>,
+      assigned: unknown[],
+      systemUsers?: unknown[]
+    ) =>
+      f.graph.use(
+        {
+          method: "GET",
+          path: "/me",
+          respond: () => ({ id: "77", name: "Sender" }),
+        },
+        {
+          method: "GET",
+          path: `/${WABA_ID}`,
+          respond: () => ({ name: "Main", owner_business_info: { id: "9" } }),
+        },
+        {
+          method: "GET",
+          path: `/${WABA_ID}/assigned_users`,
+          respond: () => ({ data: assigned }),
+        },
+        {
+          method: "GET",
+          path: `/${WABA_ID}/system_users`,
+          respond: () =>
+            systemUsers
+              ? { data: systemUsers }
+              : graphError("Unknown path components", 2500),
+        }
+      )
+    const twoLanguages = { data: [held(META_ID), held("1002", "hi")] }
+
+    test("a system user Meta lists with Full control is not called unassigned", async () => {
+      const t = await refusing(twoLanguages)
+      lookups(t.f, [{ id: "77", name: "Sender", tasks: ["MANAGE"] }])
+      const failure = t.remove()
+      await expect(failure).rejects.toThrow("with MANAGE")
+      await expect(failure).rejects.toThrow("That is Full control")
+      await expect(failure).rejects.toThrow("WhatsApp Manager")
+      await expect(failure).rejects.toThrow(`Meta said: "${REFUSAL}"`)
+      await expect(failure).rejects.not.toThrow("does not list")
+      await expect(failure).rejects.not.toThrow("Assign assets")
+    })
+
+    test("a system user Meta lists under another id is known by its name", async () => {
+      const t = await refusing(twoLanguages)
+      lookups(t.f, [{ id: "app-scoped-5", name: "Sender", tasks: ["DEVELOP"] }])
+      const failure = t.remove()
+      await expect(failure).rejects.toThrow("with DEVELOP")
+      await expect(failure).rejects.toThrow(
+        "Assign assets → Messaging accounts"
+      )
+    })
+
+    test("an unlisted system user is pointed at Messaging accounts, with its role in the business", async () => {
+      const t = await refusing(twoLanguages)
+      lookups(
+        t.f,
+        [{ id: "1", name: "Sender Admin", tasks: ["MANAGE"] }],
+        [{ id: "77", name: "Sender", role: "EMPLOYEE" }]
+      )
+      const failure = t.remove()
+      await expect(failure).rejects.toThrow(
+        'system user "Sender" (ID 77), which Meta does not list on that account'
+      )
+      await expect(failure).rejects.toThrow(
+        "It is an employee system user of the account's business"
+      )
+      await expect(failure).rejects.toThrow(
+        "Assign assets → Messaging accounts (not WhatsApp accounts: those are the phone numbers)"
+      )
+      await expect(failure).rejects.not.toThrow("belongs to another business")
+    })
+
+    test("a system user of another business is told the account must be shared", async () => {
+      const t = await refusing(twoLanguages)
+      lookups(t.f, [], [{ id: "5", name: "Someone else", role: "ADMIN" }])
+      await expect(t.remove()).rejects.toThrow(
+        "It is not a system user of the business that owns this account"
+      )
+    })
+
+    test("lookups Meta refuses leave the message generic, and claim nothing", async () => {
+      const t = await refusing(twoLanguages)
+      const failure = t.remove()
+      await expect(failure).rejects.toThrow(
+        "a system user, which may not be assigned to that account"
+      )
+      await expect(failure).rejects.toThrow(
+        "If that system user belongs to another business"
+      )
+      await expect(failure).rejects.not.toThrow("does not list")
+    })
+  })
+
   test("names are unique per WABA and language, as Meta requires", async () => {
     const f = await setup()
     const first = await f.create()

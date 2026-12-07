@@ -55,7 +55,7 @@ import {
 import { retainStepMedia, stepMedia, type StepMedia } from "./storage/media"
 import { toWaId } from "@opensend/core/dashboard/phone"
 import { findWhatsAppIdentity } from "./channels/identity"
-import { matchesSearch } from "./lists"
+import { matchesSearch, teamRow } from "./lists"
 import {
   resolveWhatsAppTemplate,
   whatsappSendComponents,
@@ -722,6 +722,20 @@ export const sampleContact = query({
       ...(segmentId !== undefined ? { segmentId } : {}),
       ...(topicId !== undefined ? { topicId } : {}),
     }
+    // A broadcast stays viewable after its segment or topic is deleted;
+    // there is just no one left to preview it for.
+    if (
+      (audience.segmentId &&
+        !(await teamRow(
+          ctx,
+          "segments",
+          organizationId,
+          audience.segmentId
+        ))) ||
+      (audience.topicId &&
+        !(await teamRow(ctx, "topics", organizationId, audience.topicId)))
+    )
+      return null
     const whatsapp = rowChannel(row) === "whatsapp"
     // The first contacts may have no phone, so look past them.
     const page = await recipientPage(

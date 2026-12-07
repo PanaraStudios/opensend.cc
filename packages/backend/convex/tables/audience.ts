@@ -106,6 +106,10 @@ export const audienceTables = {
     /** Deprecated: sizes come from the segment member counts. Cleared by
         `migrations:backfillCounts`; drop once every install has run it. */
     memberCount: v.optional(v.number()),
+    /** Set on a segment made from a broadcast's recipients
+        (convex/broadcastRetarget.ts) while they are still being copied in:
+        a broadcast to it cannot be sent before they all are. */
+    filling: v.optional(v.boolean()),
   })
     .index("by_organizationId", ["organizationId"])
     /** Picker suggestions: a team has any number of segments. */

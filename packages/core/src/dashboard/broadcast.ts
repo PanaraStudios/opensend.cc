@@ -83,14 +83,33 @@ export function broadcastActions(
   }
 }
 
+const DELETED_SEGMENT = "Deleted segment"
+
+/** `segments` is undefined while it loads. A broadcast keeps its segment id
+    after the segment is deleted. */
 export function audienceLabel(
   segmentId: string | null,
-  segments: Segment[]
+  segments: readonly Pick<Segment, "id" | "name">[] | undefined
 ): string {
   if (!segmentId) return "All contacts"
+  if (!segments) return "…"
   return (
-    segments.find((segment) => segment.id === segmentId)?.name ?? "All contacts"
+    segments.find((segment) => segment.id === segmentId)?.name ??
+    DELETED_SEGMENT
   )
+}
+
+/** The audience select's entry for a segment that is gone: the loaded
+    options always carry the selected segment while it exists. */
+export function deletedSegmentItem(
+  segmentId: string | null,
+  segments: readonly { id: string }[] | undefined
+) {
+  return segmentId &&
+    segments &&
+    !segments.some((segment) => segment.id === segmentId)
+    ? { value: segmentId, label: DELETED_SEGMENT }
+    : undefined
 }
 
 /** Every address a broadcast can send from: one per verified domain, or the

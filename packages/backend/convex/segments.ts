@@ -43,6 +43,7 @@ async function withSizes(ctx: QueryCtx, segments: Doc<"segments">[]) {
     _creationTime: segment._creationTime,
     organizationId: segment.organizationId,
     name: segment.name,
+    ...(segment.filling ? { filling: true } : {}),
     memberCount: sizes[index],
   }))
 }

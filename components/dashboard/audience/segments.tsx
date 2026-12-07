@@ -52,6 +52,7 @@ import { useQuery } from "convex/react"
 import { api } from "@opensend/backend/api"
 import type { Id } from "@opensend/backend/dataModel"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { formatDate, pluralize } from "@opensend/core/dashboard/format"
 import { useExportDialog } from "@/components/dashboard/export-dialog"
 import {
@@ -204,7 +205,15 @@ export function SegmentsView() {
                   </Link>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {segment.count}
+                  {segment.filling ? (
+                    // Counts up while a broadcast's recipients are copied in.
+                    <span className="inline-flex items-center gap-1.5">
+                      <Spinner />
+                      {segment.count}
+                    </span>
+                  ) : (
+                    segment.count
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {formatDate(segment.createdAt)}
@@ -309,7 +318,7 @@ function SegmentPage({
         backLabel="Segments"
         title={title}
         icon={LayersIcon}
-        description={`${pluralize(segment.count, "contact")} · Created ${formatDate(segment.createdAt)}`}
+        description={`${segment.filling ? "Adding the broadcast’s recipients… " : ""}${pluralize(segment.count, "contact")} · Created ${formatDate(segment.createdAt)}`}
         actions={
           <>
             <Button onClick={() => setAdding(true)}>

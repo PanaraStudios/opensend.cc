@@ -4,6 +4,7 @@ import { describe, it } from "node:test"
 import {
   broadcastReachabilityLabel,
   audienceLabel,
+  deletedSegmentItem,
   BROADCAST_STATUS_ORDER,
   broadcastActions,
   emailEditorMode,
@@ -47,9 +48,26 @@ describe("audienceLabel", () => {
     )
   })
 
-  it("falls back for a missing segment", () => {
+  it("names no segment, a deleted one and one still loading", () => {
     assert.equal(audienceLabel(null, FIXTURE.segments), "All contacts")
-    assert.equal(audienceLabel("seg_missing", FIXTURE.segments), "All contacts")
+    assert.equal(
+      audienceLabel("seg_missing", FIXTURE.segments),
+      "Deleted segment"
+    )
+    assert.equal(audienceLabel("seg_newsletter", undefined), "…")
+  })
+
+  it("offers a deleted segment as the select's own entry", () => {
+    assert.deepEqual(deletedSegmentItem("seg_missing", FIXTURE.segments), {
+      value: "seg_missing",
+      label: "Deleted segment",
+    })
+    assert.equal(
+      deletedSegmentItem("seg_newsletter", FIXTURE.segments),
+      undefined
+    )
+    assert.equal(deletedSegmentItem("seg_missing", undefined), undefined)
+    assert.equal(deletedSegmentItem(null, FIXTURE.segments), undefined)
   })
 })
 

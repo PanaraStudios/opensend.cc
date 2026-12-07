@@ -83,7 +83,7 @@ const RESERVE = {
   bytesWritten: 2 * 1024 * 1024,
 }
 
-async function hasRoom(ctx: MutationCtx) {
+export async function hasRoom(ctx: MutationCtx) {
   const metrics = await ctx.meta.getTransactionMetrics()
   return (Object.keys(RESERVE) as (keyof typeof RESERVE)[]).every(
     (key) => metrics[key].remaining >= RESERVE[key]
