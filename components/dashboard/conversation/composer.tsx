@@ -392,16 +392,60 @@ export function TemplateComposer({
   onSent?: () => void
 }) {
   const { conversation } = detail
+  const { sending, send } = useSend()
+  return (
+    <TemplateSendForm
+      wabaId={detail.account?.wabaId}
+      accountId={conversation.accountId}
+      conversationId={conversation._id}
+      windowClosed={windowClosed}
+      sending={sending}
+      onSend={(template) => send({ id: conversation._id, template })}
+      onSent={onSent}
+    />
+  )
+}
+
+export type TemplateChoice = {
+  id: Id<"templates">
+  headerFileId?: Id<"storedFiles">
+  variables: Record<string, string>
+}
+
+/** An approved WhatsApp template of the sending number, its header file and
+    variables. `onSend` sends it and says whether it went. `idPrefix` keeps
+    the fields' ids apart when a second form is open over the inbox. */
+export function TemplateSendForm({
+  wabaId,
+  accountId,
+  conversationId,
+  windowClosed = false,
+  sending,
+  onSend,
+  onSent,
+}: {
+  wabaId: string | null | undefined
+  accountId: Id<"channelAccounts"> | undefined
+  conversationId?: Id<"conversations">
+  windowClosed?: boolean
+  sending: boolean
+  onSend: (template: TemplateChoice) => Promise<boolean>
+  onSent?: () => void
+  idPrefix = "reply",
+}) {
   const [search, setSearch] = React.useState("")
   const [templateId, setTemplateId] = React.useState<string>()
   const [values, setValues] = React.useState<Record<string, string>>({})
-  const templates = useApprovedTemplates(detail.account?.wabaId, search)
-  const inputs = useTemplateInputs(conversation._id, templateId)
+  const templates = useApprovedTemplates(wabaId, search)
+  const inputs = useTemplateInputs(
+    conversationId ? { id: conversationId } : { accountId },
+    templateId
+  idPrefix?: string
+  )
   const variables = inputs?.variables.filter((key) => key !== "header_media")
   const header = inputs?.header
   const [headerFileId, setHeaderFileId] = React.useState<Id<"storedFiles">>()
   const [headerUploading, setHeaderUploading] = React.useState(false)
-  const { sending, send } = useSend()
   const items = templates.map((row) => ({
     value: row._id,
     label: `${row.name} · ${row.whatsapp?.language ?? ""}`,
@@ -417,15 +461,12 @@ export function TemplateComposer({
         event.preventDefault()
         if (!templateId || !inputs || missing || headerUploading || sending)
           return
-        const sent = await send({
-          id: conversation._id,
-          template: {
-            id: templateId as Id<"templates">,
-            headerFileId,
-            variables: Object.fromEntries(
-              (variables ?? []).map((key) => [key, values[key] ?? ""])
-            ),
-          },
+        const sent = await onSend({
+          id: templateId as Id<"templates">,
+          headerFileId,
+          variables: Object.fromEntries(
+            (variables ?? []).map((key) => [key, values[key] ?? ""])
+          ),
         })
         if (sent) {
           onSent?.()
@@ -445,9 +486,9 @@ export function TemplateComposer({
       ) : null}
       <FieldGroup className="gap-3">
         <Field>
-          <FieldLabel htmlFor="reply-template">Template</FieldLabel>
+          <FieldLabel htmlFor={`${idPrefix}-template`}>Template</FieldLabel>
           <OptionSelect
-            id="reply-template"
+            id={`${idPrefix}-template`}
             className="w-full"
             value={templateId}
             onChange={(value) => {
@@ -466,7 +507,7 @@ export function TemplateComposer({
             key={templateId}
             label={`Header ${header.format.toLowerCase()}`}
             use="whatsapp"
-            from={conversation.accountId}
+            from={accountId}
             disabled={sending}
             required={!header.sampleFileId}
             accept={
@@ -483,11 +524,11 @@ export function TemplateComposer({
         ) : null}
         {(variables ?? []).map((key) => (
           <Field key={key}>
-            <FieldLabel htmlFor={`reply-variable-${key}`}>
+            <FieldLabel htmlFor={`${idPrefix}-variable-${key}`}>
               {`Variable {{${key}}}`}
             </FieldLabel>
             <Input
-              id={`reply-variable-${key}`}
+              id={`${idPrefix}-variable-${key}`}
               value={values[key] ?? ""}
               onChange={(event) =>
                 setValues((current) => ({

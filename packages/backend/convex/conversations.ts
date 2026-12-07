@@ -699,7 +699,12 @@ export const templateVariables = query({
 
 /** Published template inputs, including whether its retained sample is usable. */
 export const templateInputs = query({
-  args: { id: v.id("conversations"), templateId: v.id("templates") },
+  args: {
+    /** The thread, or before there is one, the WhatsApp number sending. */
+    id: v.optional(v.id("conversations")),
+    accountId: v.optional(v.id("channelAccounts")),
+    templateId: v.id("templates"),
+  },
   returns: v.union(
     v.null(),
     v.object({
@@ -717,16 +722,24 @@ export const templateInputs = query({
       ),
     })
   ),
-  handler: async (ctx, { id, templateId }) => {
-    const conversation = await readTeamRow(ctx, "conversations", id)
-    const account = conversation?.accountId
-      ? await ctx.db.get("channelAccounts", conversation.accountId)
-      : null
-    if (!conversation || !account) return null
+  handler: async (ctx, { id, accountId, templateId }) => {
+    const conversation = id ? await readTeamRow(ctx, "conversations", id) : null
+    // A thread answers for its own number; `accountId` is only read
+    // without one, and then the caller must be on that number's team.
+    const account = id
+      ? conversation?.accountId
+        ? await ctx.db.get("channelAccounts", conversation.accountId)
+        : null
+      : accountId
+        ? await readTeamRow(ctx, "channelAccounts", accountId)
+        : null
+    if (!account || account.channel !== "whatsapp") return null
+    if (conversation && conversation.organizationId !== account.organizationId)
+      return null
     try {
       const template = await resolveWhatsAppTemplate(
         ctx,
-        conversation.organizationId,
+        account.organizationId,
         {
           id: templateId,
           wabaId: account.wabaId,

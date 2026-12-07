@@ -243,15 +243,16 @@ export function useApprovedTemplates(
   )
 }
 
-/** The approved template's variables on this thread's number. */
+/** The approved template's variables on this thread's number, or before
+    there is a thread, on the sending number. */
 export function useTemplateInputs(
-  id: Id<"conversations"> | undefined,
+  on: { id?: Id<"conversations">; accountId?: Id<"channelAccounts"> },
   templateId: string | undefined
 ) {
   return useQuery(
     api.conversations.templateInputs,
-    id && templateId
-      ? { id, templateId: templateId as Id<"templates"> }
+    (on.id || on.accountId) && templateId
+      ? { ...on, templateId: templateId as Id<"templates"> }
       : "skip"
   )
 }

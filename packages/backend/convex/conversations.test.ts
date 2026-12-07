@@ -207,6 +207,13 @@ for (const format of ["IMAGE", "VIDEO", "DOCUMENT"] as const) {
         templateId: template._id,
       })
     ).toEqual({ variables: ["header_media", "1"], header: { format } })
+    // Before a thread exists (the Send message dialog), from the number.
+    expect(
+      await f.member.client.query(api.conversations.templateInputs, {
+        accountId: f.account,
+        templateId: template._id,
+      })
+    ).toEqual({ variables: ["header_media", "1"], header: { format } })
     await expect(
       f.member.client.mutation(api.conversations.reply, {
         id,
@@ -1116,6 +1123,21 @@ test("another team cannot list, read, change or reply to a thread", async () => 
     () => outsider.mutation(api.conversations.reply, { id, text: "Hi" }),
   ])
     await expect(call()).rejects.toBeDefined()
+  // Nor a template's inputs, through the thread or the team's number.
+  const template = await approvedTemplate(f)
+  for (const on of [{ id }, { accountId: f.account }])
+    await expect(
+      outsider.query(api.conversations.templateInputs, {
+        ...on,
+        templateId: template._id,
+      })
+    ).rejects.toBeDefined()
+  expect(
+    await f.member.client.query(api.conversations.templateInputs, {
+      accountId: f.account,
+      templateId: template._id,
+    })
+  ).toEqual({ variables: ["1"], header: null })
   expect(
     (
       await outsider.query(api.conversations.list, {
@@ -1353,6 +1375,8 @@ for (const channel of ["messenger", "instagram"] as const) {
       "On its way!",
       "Question",
     ])
+    // Past the 24 hours a teammate may still reply as a human agent, for 7
+    // days after the customer's last message; after that, Meta refuses.
     await f.t.run((ctx) =>
       patchRow(ctx, "conversations", id, {
         windowExpiresAt: Date.now() - 6 * 86400_000 - 1,
@@ -1377,8 +1401,6 @@ test("thread content is the shared normalized projection, including reaction tar
   ).page[0]
   if (!("normalized" in target)) throw new Error("Channel content missing")
   expect(target.normalized).toMatchObject({
-    // Past the 24 hours a teammate may still reply as a human agent, for 7
-    // days after the customer's last message; after that, Meta refuses.
     type: "text",
     content: { body: "Does it come in another color?" },
     raw: { type: "text" },
