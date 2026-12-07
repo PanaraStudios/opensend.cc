@@ -6,14 +6,17 @@ import { useParams } from "next/navigation"
 import {
   BadgeCheckIcon,
   CircleAlertIcon,
+  CreditCardIcon,
+  ExternalLinkIcon,
   KeyRoundIcon,
   PlugIcon,
+  ReceiptTextIcon,
   ShieldCheckIcon,
   UnplugIcon,
 } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   ChannelAccountStatusBadge,
@@ -38,6 +41,11 @@ import {
   RegisterNumberDialog,
 } from "@/components/dashboard/channels/shared"
 import { channelHandle } from "@opensend/core/meta/account-display"
+import {
+  whatsappBillingUrl,
+  whatsappManagerUrl,
+  whatsappPaymentActivityUrl,
+} from "@opensend/core/meta/whatsapp-billing"
 import { CHANNELS } from "@opensend/core/channels"
 import {
   formatDateTime,
@@ -245,6 +253,40 @@ export function ChannelDetail() {
           </DetailField>
         </dl>
       </Surface>
+      {whatsapp && account.wabaId ? (
+        <Surface>
+          <h2 className="text-base font-medium">Billing</h2>
+          <p className="text-small text-muted-foreground">
+            Meta bills this WhatsApp Business Account for template messages. Pay
+            invoices, add prepaid credit or change the card in Meta&apos;s
+            Billing &amp; payments.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <MetaLink
+              href={whatsappBillingUrl(connection.businessId, account.wabaId)}
+            >
+              <CreditCardIcon data-icon="inline-start" />
+              Pay &amp; add credit
+            </MetaLink>
+            <MetaLink
+              href={whatsappPaymentActivityUrl(
+                connection.businessId,
+                account.wabaId
+              )}
+            >
+              <ReceiptTextIcon data-icon="inline-start" />
+              Invoices &amp; payments
+            </MetaLink>
+            <MetaLink
+              variant="ghost"
+              href={whatsappManagerUrl(connection.businessId, account.wabaId)}
+            >
+              <ExternalLinkIcon data-icon="inline-start" />
+              Open WhatsApp Manager
+            </MetaLink>
+          </div>
+        </Surface>
+      ) : null}
       {whatsapp ? (
         <CallingPanel
           key={account._id}
@@ -271,5 +313,29 @@ export function ChannelDetail() {
         onDisconnected={() => deleteAndLeave(() => {})}
       />
     </div>
+  )
+}
+
+/** A page in Meta Business Suite, opened in a new tab. A plain anchor keeps
+    the link role; Button would announce it as a button. */
+function MetaLink({
+  href,
+  variant = "outline",
+  children,
+}: {
+  href: string
+  variant?: "outline" | "ghost"
+  children: React.ReactNode
+}) {
+  return (
+    <a
+      data-slot="button"
+      className={buttonVariants({ variant })}
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {children}
+    </a>
   )
 }
