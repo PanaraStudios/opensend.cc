@@ -6,7 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation"
 import type { FunctionReturnType } from "convex/server"
 import {
   CopyIcon,
+  CreditCardIcon,
+  ExternalLinkIcon,
   KeyRoundIcon,
+  ReceiptTextIcon,
   RefreshCwIcon,
   Trash2Icon,
   UnplugIcon,
@@ -56,6 +59,11 @@ import {
 import { regionLabel } from "@opensend/core/dashboard/format"
 import type { Domain } from "@opensend/core/dashboard/types"
 import { channelHandle } from "@opensend/core/meta/account-display"
+import {
+  whatsappBillingUrl,
+  whatsappManagerUrl,
+  whatsappPaymentActivityUrl,
+} from "@opensend/core/meta/whatsapp-billing"
 import { asDomain, useDomainCheck } from "@/lib/domains/use-domains"
 
 type ChannelRow =
@@ -317,6 +325,14 @@ export function ChannelsView() {
                             Register number
                           </DropdownMenuItem>
                         ) : null}
+                        {row.account.channel === "whatsapp" &&
+                        row.account.wabaId &&
+                        row.account.businessId ? (
+                          <WhatsAppBillingItems
+                            businessId={row.account.businessId}
+                            wabaId={row.account.wabaId}
+                          />
+                        ) : null}
                       </ChannelMenu>
                     )}
                   </TableCell>
@@ -351,6 +367,42 @@ export function ChannelsView() {
           if (!open) setDeleting(null)
         }}
       />
+    </>
+  )
+}
+
+/** The account's billing in Meta, from its row: the same links as the
+    channel page's Billing section, each in a new tab. */
+function WhatsAppBillingItems({
+  businessId,
+  wabaId,
+}: {
+  businessId: string
+  wabaId: string
+}) {
+  const external = (href: string) => (
+    <a href={href} target="_blank" rel="noreferrer" />
+  )
+  return (
+    <>
+      <DropdownMenuItem
+        render={external(whatsappBillingUrl(businessId, wabaId))}
+      >
+        <CreditCardIcon />
+        Pay &amp; add credit
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        render={external(whatsappPaymentActivityUrl(businessId, wabaId))}
+      >
+        <ReceiptTextIcon />
+        Invoices &amp; payments
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        render={external(whatsappManagerUrl(businessId, wabaId))}
+      >
+        <ExternalLinkIcon />
+        Open WhatsApp Manager
+      </DropdownMenuItem>
     </>
   )
 }

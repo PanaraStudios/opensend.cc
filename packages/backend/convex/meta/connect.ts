@@ -67,7 +67,12 @@ const connectionValue = schema.doc("metaConnections").omit("encryptedToken")
 export const accountValue = schema
   .doc("channelAccounts")
   .omit("encryptedToken")
-  .extend({ businessName: v.string() })
+  .extend({
+    businessName: v.string(),
+    /** The Meta business the account belongs to; "" if its connection is
+        gone. Links into Meta's Billing & payments need it. */
+    businessId: v.string(),
+  })
 
 function publicConnection(connection: Doc<"metaConnections">) {
   const { encryptedToken: _token, ...rest } = connection
@@ -84,7 +89,11 @@ export async function publicAccount(
   void _token
   const connection =
     existing ?? (await ctx.db.get("metaConnections", account.connectionId))
-  return { ...rest, businessName: connection?.businessName ?? "" }
+  return {
+    ...rest,
+    businessName: connection?.businessName ?? "",
+    businessId: connection?.businessId ?? "",
+  }
 }
 
 /** A number still connected; a disconnected team keeps its row, so one

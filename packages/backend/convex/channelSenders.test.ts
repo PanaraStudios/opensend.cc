@@ -101,6 +101,9 @@ test("lists domains and channel accounts in one newest-first list", async () => 
   expect(account?.kind === "account" && account.account.businessName).toBe(
     "Test"
   )
+  expect(account?.kind === "account" && account.account.businessId).toBe(
+    "business"
+  )
   expect(
     account?.kind === "account" && "encryptedToken" in account.account
   ).toBe(false)
