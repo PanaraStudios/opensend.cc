@@ -8,7 +8,7 @@ import { callerValue, type Caller } from "../api/caller"
 import { decryptSecret } from "../secrets"
 import { friendly, graph, graphFailure, graphLocalOrigin } from "../meta/graph"
 import { publicFetch } from "@opensend/core/net/public-fetch"
-import { MetaError } from "@opensend/core/meta/errors"
+import { MetaError, metaErrorReason } from "@opensend/core/meta/errors"
 import { editableAtMeta } from "./rows"
 import {
   TEMPLATE_FIELDS,
@@ -255,15 +255,19 @@ async function submitTemplate(
   return null
 }
 
-/** Meta's refusal of a delete by a token whose system user can send on the
-    WABA but has no task on it (deletes check the WABA's assigned users).
-    Names the token's system user, the account and who is assigned now, as a
-    person with a similar name holding Full control is easy to mistake for
-    it. Each lookup is best effort; a failed one leaves its part generic. */
+/** Explains Meta's refusal of a delete for want of access to the WABA:
+    names the token's system user, the account, and what Meta says that
+    user holds on it, as a person with a similar name holding Full control
+    is easy to mistake for it. Each lookup is best effort; a failed one
+    leaves its part generic. Meta lists the users of the business that owns
+    the WABA, so a system user it does not list may belong to another
+    business the WABA is shared with; the message says only what Meta
+    lists, and ends with Meta's own reason. */
 async function deleteNeedsWabaAccess(
   token: string,
   wabaId: string,
-  version: string
+  version: string,
+  reason: string
 ) {
   const read = (path: string, query: Record<string, string>) =>
     graph<Record<string, unknown>>({
@@ -278,32 +282,208 @@ async function deleteNeedsWabaAccess(
     read(wabaId, { fields: "name,owner_business_info" }),
   ])
   const owner = record(waba.owner_business_info).id
-  const assigned =
+  const [assigned, systemUsers] = await Promise.all([
     typeof owner === "string"
-      ? (await read(`${wabaId}/assigned_users`, { business: owner })).data
-      : undefined
+      ? read(`${wabaId}/assigned_users`, { business: owner }).then(
+          (result) => result.data
+        )
+      : undefined,
+    // The system users of the account's business, each with its role.
+    read(`${wabaId}/system_users`, {}).then((result) => result.data),
+  ])
+  /* Meta may give the app its own id for the user: the name then tells.
+     A lookup that failed has neither, and matches no one. */
+  const myself = (entries: Record<string, unknown>[]) =>
+    entries.find((entry) => typeof me.id === "string" && entry.id === me.id) ??
+    entries.find(
+      (entry) => typeof me.name === "string" && entry.name === me.name
+    )
   const named = (name: unknown, id: unknown) =>
     typeof name === "string" && typeof id === "string"
       ? `"${name}" (ID ${id})`
       : undefined
   const user = named(me.name, me.id)
   const account = named(waba.name, wabaId)
-  const holders = Array.isArray(assigned)
-    ? assigned
-        .map((entry) => record(entry).name)
-        .filter((name): name is string => typeof name === "string")
-    : undefined
+  const holders = Array.isArray(assigned) ? assigned.map(record) : undefined
+  const mine = user && holders ? myself(holders) : undefined
+  const member =
+    user && Array.isArray(systemUsers)
+      ? (myself(systemUsers.map(record)) ?? null)
+      : undefined
+  const tasks = Array.isArray(mine?.tasks)
+    ? mine.tasks.filter((task): task is string => typeof task === "string")
+    : []
+  const names = holders
+    ?.map((entry) => entry.name)
+    .filter((name): name is string => typeof name === "string")
+  const where = account
+    ? `WhatsApp account ${account}`
+    : "this WhatsApp account"
+  const who = user ? `system user ${user}` : "a system user"
+  /* Business Settings keeps two asset kinds apart: "WhatsApp accounts" are
+     the phone numbers, "Messaging accounts" the WhatsApp Business Accounts
+     that hold the templates. A system user with only the number assigned
+     sends and syncs, and is refused here. */
+  const fix = `In Meta Business Settings, open Users → System users, pick ${user ?? "that user"}, Assign assets → Messaging accounts (not WhatsApp accounts: those are the phone numbers) → ${account ?? "this account"} → Full control, then delete again.`
+  const manual =
+    "Or delete the template in WhatsApp Manager and use Sync from Meta here."
+  const said = `Meta said: "${reason}".`
+  if (mine)
+    return [
+      `Meta won't let OpenSend delete templates on ${where}. The connected token belongs to ${who}, which Meta lists on that account with ${tasks.length ? tasks.join(", ") : "no tasks"}.`,
+      tasks.includes("MANAGE")
+        ? "That is Full control, so the assignment is not what Meta refused."
+        : fix,
+      manual,
+      said,
+    ].join(" ")
   return [
-    `Meta won't let OpenSend delete templates on ${account ? `WhatsApp account ${account}` : "this WhatsApp account"}: the connected token belongs to ${user ? `system user ${user}` : "a system user"}, which isn't assigned to it.`,
-    holders?.length
-      ? `Only ${holders.join(", ")} ${holders.length === 1 ? "is" : "are"} assigned now.`
+    `Meta won't let OpenSend delete templates on ${where}: the connected token belongs to ${who}, ${user && holders ? "which Meta does not list on that account" : "which may not be assigned to that account"}.`,
+    names?.length
+      ? `Only ${names.join(", ")} ${names.length === 1 ? "is" : "are"} assigned now.`
       : "",
-    `In Meta Business Settings, open Users → System users, pick ${user ?? "that user"}, Assign assets → WhatsApp accounts → ${account ?? "this account"} → Full control, then delete again.`,
+    member
+      ? `It is ${member.role === "ADMIN" ? "an admin" : "an employee"} system user of the account's business; deleting needs this account assigned to it all the same.`
+      : member === null
+        ? "It is not a system user of the business that owns this account: assign it in its own business, and have the owner share the account with that business with Full control."
+        : "",
+    fix,
+    member === undefined
+      ? "If that system user belongs to another business than the account's owner, the owner has to share the account with that business with Full control."
+      : "",
+    manual,
+    said,
   ]
     .filter(Boolean)
     .join(" ")
 }
 
+type DeleteTarget = {
+  name: string
+  language: string
+  wabaId: string
+  metaTemplateId: string
+}
+
+/** Meta's refusals for want of access: 100 with "Need permission on either
+    WhatsApp Business Account or owner/shared business", and the permission
+    errors (10, 200 to 299). */
+const accessRefused = (error: MetaError) =>
+  (error.code === 100 &&
+    /need permission on either whatsapp business account/i.test(
+      error.message
+    )) ||
+  error.code === 10 ||
+  (error.code !== undefined && error.code >= 200 && error.code < 300)
+
+/** A refusal that stands: one a retry, a wait or a new token would not
+    change. Anything else says nothing about the template. */
+const refused = (error: unknown): error is MetaError =>
+  error instanceof MetaError && error.action === "final"
+
+/** The account's templates with exactly this name, as Meta has them now, or
+    null when Meta would not say. Meta's `name` filter also matches longer
+    names, so a listing cut short proves nothing about this one. */
+async function templatesNamed(
+  token: string,
+  target: DeleteTarget,
+  version: string
+) {
+  try {
+    const result = await graph<Record<string, unknown>>({
+      token,
+      method: "GET",
+      path: `${target.wabaId}/message_templates`,
+      query: {
+        name: target.name,
+        fields: "id,name,language,status",
+        limit: PAGE_SIZE,
+      },
+      version,
+    })
+    // Anything but a list is no answer, and must not read as "none".
+    if (!Array.isArray(result.data)) return null
+    const found = readMetaTemplates(result.data).filter(
+      (template) => template.name === target.name
+    )
+    const complete = typeof record(result.paging).next !== "string"
+    return { found, complete }
+  } catch {
+    return null
+  }
+}
+
+/** Deletes a template at Meta
+    (`DELETE /{waba}/message_templates?name=&hsm_id=`; with the id, only
+    this language's template goes). When Meta refuses, the account is asked
+    what it holds under the name, since the refusal often is about the id
+    and not the token: a template deleted and made again in WhatsApp Manager
+    has a new id, and one Meta no longer has leaves nothing to delete.
+    Returning means nothing is left at Meta; an error Meta may not repeat
+    (a rate limit, an outage, a refused token) is thrown as it came, before
+    anything is concluded from it. */
+async function deleteAtMeta(
+  token: string,
+  target: DeleteTarget,
+  version: string
+) {
+  const remove = (query: { name: string; hsm_id?: string }) =>
+    graph({
+      token,
+      method: "DELETE",
+      path: `${target.wabaId}/message_templates`,
+      query,
+      version,
+    })
+  let refusal: MetaError
+  try {
+    await remove({ name: target.name, hsm_id: target.metaTemplateId })
+    return
+  } catch (error) {
+    if (!refused(error)) throw error
+    refusal = error
+  }
+  const listed = await templatesNamed(token, target, version)
+  const here =
+    listed?.found.find((template) => template.id === target.metaTemplateId) ??
+    listed?.found.find((template) => template.language === target.language)
+  // Meta has no such template on this account: only the row is left.
+  if (
+    listed?.complete &&
+    (!here || here.status === "PENDING_DELETION" || here.status === "DELETED")
+  )
+    return
+  if (here && here.id !== target.metaTemplateId)
+    try {
+      await remove({ name: target.name, hsm_id: here.id })
+      return
+    } catch (error) {
+      if (!refused(error)) throw error
+      refusal = error
+    }
+  if (!accessRefused(refusal)) throw refusal
+  /* Meta documents the delete by name as well as by id. With one language
+     under the name both remove the same single template, so the other form
+     is tried before giving up. */
+  if (here && listed?.complete && listed.found.length === 1)
+    try {
+      await remove({ name: target.name })
+      return
+    } catch (error) {
+      if (!refused(error) || !accessRefused(error)) throw error
+    }
+  throw new ConvexError(
+    await deleteNeedsWabaAccess(
+      token,
+      target.wabaId,
+      version,
+      metaErrorReason(refusal)
+    )
+  )
+}
+
+/** Deletes a template at Meta, then here. The row stays whenever the
+    template may still exist at Meta. */
 async function deleteTemplate(
   ctx: ActionCtx,
   templateId: Id<"templates">,
@@ -313,42 +493,18 @@ async function deleteTemplate(
     templateId,
     caller,
   })
-  if (target.metaTemplateId && target.access) {
-    const access = target.access
+  const { access, metaTemplateId } = target
+  if (metaTemplateId && access)
     await friendly(
       ctx,
-      async () => {
-        const token = await decryptSecret(access.encryptedToken)
-        try {
-          return await graph({
-            token,
-            method: "DELETE",
-            path: `${target.wabaId}/message_templates`,
-            // With the id, only this language's template goes.
-            query: { name: target.name, hsm_id: target.metaTemplateId },
-            version: access.graphVersion,
-          })
-        } catch (error) {
-          if (
-            error instanceof MetaError &&
-            error.code === 100 &&
-            /need permission on either whatsapp business account/i.test(
-              error.message
-            )
-          )
-            throw new ConvexError(
-              await deleteNeedsWabaAccess(
-                token,
-                target.wabaId,
-                access.graphVersion
-              )
-            )
-          throw error
-        }
-      },
+      async () =>
+        deleteAtMeta(
+          await decryptSecret(access.encryptedToken),
+          { ...target, metaTemplateId },
+          access.graphVersion
+        ),
       access.connectionId
     )
-  }
   await ctx.runMutation(internal.whatsapp.templates.removeLocal, {
     templateId,
   })

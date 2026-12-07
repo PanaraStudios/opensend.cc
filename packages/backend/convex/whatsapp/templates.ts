@@ -263,6 +263,7 @@ export const deleteTarget = internalQuery({
   args: { templateId: v.id("templates"), caller: v.optional(callerValue) },
   returns: v.object({
     name: v.string(),
+    language: v.string(),
     wabaId: v.string(),
     metaTemplateId: v.optional(v.string()),
     access: v.union(accessValue, v.null()),
@@ -275,6 +276,7 @@ export const deleteTarget = internalQuery({
       whatsapp.metaStatus !== "PENDING_DELETION"
     return {
       name: template.name,
+      language: whatsapp.language,
       wabaId: whatsapp.wabaId,
       ...(atMeta ? { metaTemplateId: whatsapp.metaTemplateId } : {}),
       access: atMeta
