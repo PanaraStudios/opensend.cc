@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { AudioPlayer } from "@/components/ui/audio-player"
 import { VideoPlayer } from "@/components/ui/video-player"
-import { AspectRatio } from "@/components/ui/aspect-ratio"
 import {
   MediaViewer,
   useMediaViewer,
@@ -119,8 +118,11 @@ export function ConversationMedia({
         loading="lazy"
         onError={() => setFailed(true)}
         className={cn(
-          "size-full object-contain",
-          type === "sticker" && "size-36"
+          // Like WhatsApp: the photo keeps its own shape, filling the bubble's
+          // width; only very tall photos are capped and cropped.
+          type === "sticker"
+            ? "size-36 object-contain"
+            : "block h-auto max-h-[28rem] w-full rounded-lg object-cover"
         )}
       />
     )
@@ -134,9 +136,7 @@ export function ConversationMedia({
           aria-label="Open photo"
           onClick={open}
         >
-          <AspectRatio ratio={4 / 3} className="overflow-hidden rounded-lg">
-            {picture}
-          </AspectRatio>
+          {picture}
         </Button>
         {viewer}
       </>
