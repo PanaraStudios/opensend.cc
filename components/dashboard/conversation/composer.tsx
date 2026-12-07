@@ -1,6 +1,7 @@
 "use client"
 import * as React from "react"
 import {
+  FileTextIcon,
   SendIcon,
   TriangleAlertIcon,
   PlusIcon,
@@ -30,6 +31,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { OptionSelect } from "@/components/dashboard/primitives"
 import { actionError } from "@opensend/core/action-error"
 import {
@@ -195,9 +201,10 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
             placeholder="Choose a sender"
           />
         ) : null}
-        <InputGroup className="items-end">
+        {/* The text takes the full width; the tools and Send sit below it. */}
+        <InputGroup>
           <InputGroupTextarea
-            className="max-h-36 min-h-10 overflow-y-auto"
+            className="max-h-36 min-h-10 w-full overflow-y-auto"
             aria-label="Reply"
             placeholder={
               email ? `Reply to ${detail.handle}…` : "Type a message"
@@ -214,7 +221,7 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                 void submit()
             }}
           />
-          <InputGroupAddon className="gap-1">
+          <InputGroupAddon align="block-end" className="gap-1">
             <Popover open={menuOpen} onOpenChange={setMenuOpen}>
               <PopoverTrigger
                 render={
@@ -242,31 +249,37 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                   </Button>
                 ) : null}
                 {conversation.channel === "whatsapp" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setAdvanced(true)
-                        setMenuOpen(false)
-                      }}
-                    >
-                      Interactive message
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setTemplateOpen(true)
-                        setMenuOpen(false)
-                      }}
-                    >
-                      Approved template
-                    </Button>
-                  </>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setAdvanced(true)
+                      setMenuOpen(false)
+                    }}
+                  >
+                    Interactive message
+                  </Button>
                 ) : null}
               </PopoverContent>
             </Popover>
+            {/* Templates are sent often, so they skip the menu. */}
+            {conversation.channel === "whatsapp" ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      type="button"
+                      size="icon-sm"
+                      aria-label="Send template"
+                      onClick={() => setTemplateOpen(true)}
+                    />
+                  }
+                >
+                  <FileTextIcon />
+                </TooltipTrigger>
+                <TooltipContent>Send template</TooltipContent>
+              </Tooltip>
+            ) : null}
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverTrigger
                 render={
@@ -316,8 +329,6 @@ function TextComposer({ detail }: { detail: ConversationDetail }) {
                 ))}
               </PopoverContent>
             </Popover>
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end">
             <InputGroupButton
               type="submit"
               variant="default"
@@ -420,6 +431,7 @@ export function TemplateSendForm({
   accountId,
   conversationId,
   windowClosed = false,
+  idPrefix = "reply",
   sending,
   onSend,
   onSent,
@@ -428,10 +440,10 @@ export function TemplateSendForm({
   accountId: Id<"channelAccounts"> | undefined
   conversationId?: Id<"conversations">
   windowClosed?: boolean
+  idPrefix?: string
   sending: boolean
   onSend: (template: TemplateChoice) => Promise<boolean>
   onSent?: () => void
-  idPrefix = "reply",
 }) {
   const [search, setSearch] = React.useState("")
   const [templateId, setTemplateId] = React.useState<string>()
@@ -440,7 +452,6 @@ export function TemplateSendForm({
   const inputs = useTemplateInputs(
     conversationId ? { id: conversationId } : { accountId },
     templateId
-  idPrefix?: string
   )
   const variables = inputs?.variables.filter((key) => key !== "header_media")
   const header = inputs?.header

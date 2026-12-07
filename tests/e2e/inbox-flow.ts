@@ -167,17 +167,14 @@ export function inboxTests(
       .locator('[data-slot="input-group"]')
       .filter({ has: owner.getByLabel("Reply", { exact: true }) })
     await expect(replyGroup).toHaveCount(1)
-    await expect(replyGroup.locator('[data-align="block-end"]')).toHaveCount(0)
-    await expect(
-      replyGroup
-        .locator('[data-align="inline-start"]')
-        .getByRole("button", { name: "More message options" })
-    ).toBeVisible()
-    await expect(
-      replyGroup
-        .locator('[data-align="inline-end"]')
-        .getByRole("button", { name: "Send", exact: true })
-    ).toBeVisible()
+    // The tools and Send share one row under the full-width message box.
+    const tools = replyGroup.locator('[data-align="block-end"]')
+    await expect(tools).toHaveCount(1)
+    await expect(replyGroup.locator('[data-align="inline-end"]')).toHaveCount(0)
+    for (const name of ["More message options", "Send template", "Send"])
+      await expect(
+        tools.getByRole("button", { name, exact: true })
+      ).toBeVisible()
     await expect(
       owner
         .getByTestId("thread-message")
