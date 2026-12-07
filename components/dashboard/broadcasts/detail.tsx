@@ -320,7 +320,7 @@ export function BroadcastDetail() {
   const saveAsTemplate = useSaveAsTemplate()
   const item = useBroadcast(id)
   // The broadcast's own segment resolves wherever it falls in the team's list.
-  const segments = useSegmentOptions(item?.segmentId) ?? []
+  const segments = useSegmentOptions(item?.segmentId)
   const { leaving, deleteAndLeave } = useDeleteRecord("/broadcasts")
   const [pending, setPending] = React.useState(false)
   const [renameOpen, setRenameOpen] = React.useState(false)

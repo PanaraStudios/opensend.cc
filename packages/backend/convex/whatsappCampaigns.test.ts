@@ -618,6 +618,45 @@ test("the preview sample looks past contacts without a phone", async () => {
   expect(await sample(null)).toMatchObject(ada)
 })
 
+test("a broadcast still opens after its segment or topic is deleted", async () => {
+  const f = await setup()
+  await f.contacts([{ phone: "+15550000001", firstName: "Ada" }])
+  const topic = await f.owner.client.mutation(api.topics.create, {
+    organizationId: f.owner.team,
+    name: "News",
+    description: "",
+    defaultSubscription: "opt_out",
+    visibility: "public",
+  })
+  const id = await f.create()
+  const row = (await f.read(id))!
+  const sample = (topicId: Id<"topics"> | null = null) =>
+    f.owner.client.query(api.broadcastWhatsApp.sampleContact, {
+      organizationId: f.owner.team,
+      id,
+      segmentId: row.segmentId,
+      topicId,
+    })
+  expect(await sample()).toMatchObject({ firstName: "Ada" })
+  expect(await sample(topic)).toMatchObject({ firstName: "Ada" })
+  await f.owner.client.mutation(api.topics.remove, { id: topic })
+  await expect(sample(topic)).resolves.toBeNull()
+  await f.owner.client.mutation(api.segments.remove, {
+    id: row.segmentId as Id<"segments">,
+  })
+  await expect(sample()).resolves.toBeNull()
+  expect(
+    await f.owner.client.query(api.broadcasts.get, {
+      organizationId: f.owner.team,
+      id,
+    })
+  ).toMatchObject({ row: { segmentId: row.segmentId } })
+  // Sending still refuses: there is no one to send it to.
+  await expect(
+    f.owner.client.mutation(api.broadcasts.send, { id })
+  ).rejects.toThrow(/Segment not found/)
+})
+
 test("scheduled sends cancel safely, duplicate configuration and enforce team isolation", async () => {
   const f = await setup()
   await f.contacts([{ phone: "+15550000001" }])

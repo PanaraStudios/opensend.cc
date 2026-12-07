@@ -366,7 +366,7 @@ function ReviewBody({
 }) {
   const router = useRouter()
   const domains = useDomainOptions({ status: "verified" })
-  const segments = useSegmentOptions(item.segmentId) ?? []
+  const segments = useSegmentOptions(item.segmentId)
   const { sendBroadcast, updateBroadcast } = useBroadcastCommands()
   const { activeTeamId } = useWorkspace()
   const review = useAction(api.broadcasts.review)

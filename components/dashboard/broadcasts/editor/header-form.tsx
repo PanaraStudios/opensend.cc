@@ -2,6 +2,7 @@
 import {
   broadcastSegmentItems,
   broadcastTopicItems,
+  deletedSegmentItem,
 } from "@opensend/core/dashboard/broadcast"
 
 import * as React from "react"
@@ -256,7 +257,8 @@ export function BroadcastSendFields({
 }) {
   const [segmentSearch, setSegmentSearch] = React.useState("")
   const [topicSearch, setTopicSearch] = React.useState("")
-  const segments = useSegmentOptions(item.segmentId, segmentSearch) ?? []
+  const loadedSegments = useSegmentOptions(item.segmentId, segmentSearch)
+  const segments = loadedSegments ?? []
   const topics = useTopicOptions(item.topicId, topicSearch) ?? []
   const commands = useBroadcastCommands()
   const updateBroadcast = (
@@ -274,7 +276,8 @@ export function BroadcastSendFields({
           selectedItem={
             segments
               .filter((row) => row.id === item.segmentId)
-              .map((row) => ({ value: row.id, label: row.name }))[0]
+              .map((row) => ({ value: row.id, label: row.name }))[0] ??
+            deletedSegmentItem(item.segmentId, loadedSegments)
           }
           search={{ onChange: setSegmentSearch }}
           label="Audience"
