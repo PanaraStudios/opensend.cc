@@ -42,6 +42,8 @@ const renderedTemplateFields = {
     v.object({
       format: literals(RENDERED_HEADER_FORMATS),
       text: v.optional(v.string()),
+      /** A media header's file as sent: a link or `opensend-file:{id}`. */
+      media: v.optional(v.string()),
     })
   ),
   body: v.string(),

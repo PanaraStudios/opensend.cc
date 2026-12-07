@@ -129,7 +129,18 @@ export async function renderedChannelTemplate(
   cache: TemplatePageCache = new Map()
 ): Promise<RenderedTemplate | null> {
   if (message.type !== "template") return null
-  if (content?.rendered) return content.rendered
+  const snapshot = content?.rendered
+  if (snapshot) {
+    const header = snapshot.header
+    if (!header || header.media || !["IMAGE", "VIDEO"].includes(header.format))
+      return snapshot
+    // Snapshots from before header media was kept read it from the send.
+    const media = renderTemplate(
+      [{ type: "HEADER", format: header.format }],
+      object(object(JSON.parse(content.payload)).template).components
+    ).header?.media
+    return media ? { ...snapshot, header: { ...header, media } } : snapshot
+  }
   const payload = object(JSON.parse(content?.payload ?? "{}"))
   if (message.channel !== "whatsapp") {
     const page = object(payload.message)

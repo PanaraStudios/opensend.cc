@@ -517,6 +517,51 @@ describe("reading Meta", () => {
 })
 
 describe("renderTemplate", () => {
+  it("keeps a media header's sent file, and previews the sample until a send gives one", () => {
+    const image: TemplateForm = {
+      ...EMPTY_TEMPLATE_FORM,
+      headerFormat: "IMAGE",
+      headerSample: "opensend-file:sample",
+      body: "Hi",
+    }
+    const components = componentsFromForm(image)
+    assert.equal(
+      renderTemplate(
+        components,
+        templateSendComponents(components, "positional", {
+          header_media: "https://cdn.example/sent.png",
+        })
+      ).header?.media,
+      "https://cdn.example/sent.png"
+    )
+    assert.equal(
+      renderTemplate(
+        components,
+        templateSendComponents(components, "positional", {})
+      ).header?.media,
+      "opensend-file:sample"
+    )
+    // A send whose header is not this format's file shows none.
+    assert.deepEqual(renderTemplate(components, []).header, {
+      format: "IMAGE",
+    })
+    assert.equal(
+      renderedTemplateFromForm(image).header?.media,
+      "opensend-file:sample"
+    )
+    assert.equal(
+      renderedTemplateFromForm({
+        ...image,
+        examples: { header_media: "opensend-file:chosen" },
+      }).header?.media,
+      "opensend-file:chosen"
+    )
+    assert.equal(
+      renderedTemplateFromForm({ ...image, headerSample: "4::meta-handle" })
+        .header?.media,
+      undefined
+    )
+  })
   it("fills positional body/header parameters separately and preserves footer/button labels", () => {
     assert.deepEqual(
       renderTemplate(

@@ -331,3 +331,57 @@ test("a WhatsApp file reply refuses a file that is not ready", async () => {
     })
   ).rejects.toThrow("Attachment is not ready")
 })
+
+test("previewUrl links a team's own image or video, and never another team's file", async () => {
+  const f = await setup()
+  const file = (
+    contentType: string,
+    organizationId = f.owner.team,
+    state: "ready" | "pending" = "ready"
+  ) =>
+    f.t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(
+        new Blob(["bytes"], { type: contentType })
+      )
+      return ctx.db.insert("storedFiles", {
+        organizationId,
+        provider: "convex",
+        feature: "template",
+        state,
+        storageId,
+        size: 5,
+        contentType,
+      })
+    })
+  const preview = (
+    client: typeof f.owner.client,
+    organizationId: string,
+    id: string
+  ) => client.query(api.storage.files.previewUrl, { organizationId, id })
+  const image = await file("image/png")
+  const video = await file("video/mp4")
+  for (const id of [image, video])
+    expect(await preview(f.member.client, f.owner.team, id)).toEqual(
+      expect.stringContaining("http")
+    )
+  // Not a picture, not ready, or not one of our files at all (a Meta media
+  // id): nothing to show.
+  for (const id of [
+    await file("application/pdf"),
+    await file("image/png", f.owner.team, "pending"),
+    "900456",
+  ])
+    expect(await preview(f.member.client, f.owner.team, id)).toBeNull()
+  // Another team's member is refused the team, and reads nothing through
+  // their own.
+  await expect(
+    preview(f.outsider.client, f.owner.team, image)
+  ).rejects.toBeDefined()
+  expect(await preview(f.outsider.client, f.outsider.team, image)).toBeNull()
+  // Nor does a member reach the other team's upload.
+  const theirs = await file("image/png", f.outsider.team)
+  expect(await preview(f.member.client, f.owner.team, theirs)).toBeNull()
+  expect(await preview(f.outsider.client, f.outsider.team, theirs)).toEqual(
+    expect.stringContaining("http")
+  )
+})

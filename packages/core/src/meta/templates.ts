@@ -186,7 +186,12 @@ export const RENDERED_HEADER_FORMATS = [
   "PRODUCT",
 ] as const
 export type RenderedTemplate = {
-  header?: { format: (typeof RENDERED_HEADER_FORMATS)[number]; text?: string }
+  header?: {
+    format: (typeof RENDERED_HEADER_FORMATS)[number]
+    text?: string
+    /** A media header's file as sent: a public link, or `opensend-file:{id}`. */
+    media?: string
+  }
   body: string
   footer?: string
   buttons: { type: string; text: string; url?: string; code?: string }[]
@@ -219,6 +224,7 @@ export function renderTemplate(
   const format = RENDERED_HEADER_FORMATS.find(
     (item) => item === upper(header?.format)
   )
+  const media = format ? sentHeaderMedia(sends, format) : undefined
   const footer = text(find(components, "FOOTER")?.text)
   const carousel = list(find(components, "CAROUSEL")?.cards)
   const sentCards = list(find(sends, "CAROUSEL")?.cards).map(record)
@@ -230,6 +236,7 @@ export function renderTemplate(
             ...(format === "TEXT"
               ? { text: fill("HEADER", header?.text) }
               : {}),
+            ...(media ? { media } : {}),
           },
         }
       : {}),
@@ -277,6 +284,20 @@ export function renderTemplate(
   }
 }
 
+/** The media a send's header parameter carries, as `templateSendComponents`
+ * writes it. Meta review handles are not files and are left out. */
+function sentHeaderMedia(sends: readonly TemplateComponent[], format: string) {
+  const type = format.toLowerCase()
+  const parameter = list(find(sends, "HEADER")?.parameters)
+    .map(record)
+    .find((item) => item.type === type)
+  const value = record(parameter?.[type])
+  const link = text(value.link).trim()
+  if (link) return link
+  const id = text(value.id).trim()
+  return id ? `opensend-file:${id}` : undefined
+}
+
 /** The editor uses example values through one adapter to the sent shape. */
 export function renderedTemplateFromForm(form: TemplateForm): RenderedTemplate {
   const sendComponents: TemplateComponent[] = (["header", "body"] as const).map(
@@ -291,6 +312,26 @@ export function renderedTemplateFromForm(form: TemplateForm): RenderedTemplate {
       })),
     })
   )
+  // A send's own file wins over the sample Meta reviewed.
+  const media = (form.examples[HEADER_MEDIA_KEY] || form.headerSample).trim()
+  if (
+    form.headerFormat !== "NONE" &&
+    form.headerFormat !== "TEXT" &&
+    /^(https?:\/\/|opensend-file:.)/.test(media)
+  ) {
+    const type = form.headerFormat.toLowerCase()
+    sendComponents[0] = {
+      type: "header",
+      parameters: [
+        {
+          type,
+          [type]: media.startsWith("opensend-file:")
+            ? { id: media.slice("opensend-file:".length) }
+            : { link: media },
+        },
+      ],
+    }
+  }
   form.buttons.forEach((button, index) => {
     const param = button.type === "URL" ? textParams(button.url)[0] : undefined
     const value = param

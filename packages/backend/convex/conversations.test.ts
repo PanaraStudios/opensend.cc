@@ -283,6 +283,11 @@ for (const format of ["IMAGE", "VIDEO", "DOCUMENT"] as const) {
       type: "header",
       parameters: [{ type: media, [media]: { id: pending.id } }],
     })
+    // The snapshot keeps the header's file for the bubble.
+    expect(content!.rendered?.header).toEqual({
+      format,
+      media: `opensend-file:${pending.id}`,
+    })
     const graph = fakeGraph([
       {
         method: "POST",
@@ -363,6 +368,32 @@ test("reply falls back to a retained template sample, uploads it on the sending 
     id,
     template: { id: template._id, variables: {} },
   })) as Id<"channelMessages">
+  // The bubble's header is the file that was sent, not only its format.
+  const header = async () => {
+    const bubble = (
+      await f.member.client.query(api.conversations.messages, {
+        id,
+        paginationOpts: page,
+      })
+    ).page[0]
+    return "rendered" in bubble ? bubble.rendered?.header : undefined
+  }
+  const sentHeader = {
+    format: "IMAGE",
+    media: `opensend-file:${sample.fileId}`,
+  }
+  expect(await header()).toEqual(sentHeader)
+  // A snapshot from before header media was kept reads it from the send.
+  await f.t.run(async (ctx) => {
+    const content = (await ctx.db
+      .query("channelMessageContents")
+      .withIndex("by_messageId", (q) => q.eq("messageId", sent))
+      .unique())!
+    await ctx.db.patch("channelMessageContents", content._id, {
+      rendered: { ...content.rendered!, header: { format: "IMAGE" } },
+    })
+  })
+  expect(await header()).toEqual(sentHeader)
   const graph = fakeGraph([
     {
       method: "POST",

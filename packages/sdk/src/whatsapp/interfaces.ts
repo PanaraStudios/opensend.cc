@@ -52,6 +52,8 @@ export type WhatsAppMessage = LegacyWhatsAppMessage &
       header?: {
         format: "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION"
         text?: string
+        /** A media header's file as sent: a public link, or `opensend-file:{id}`. */
+        media?: string
       }
       body: string
       footer?: string
